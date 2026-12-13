@@ -1,0 +1,113 @@
+export type ModelStatus = "ready" | "private" | "in-progress";
+export type BackendName = "onnx" | "cr4" | "numpy" | "lightgbm" | "custom";
+
+export interface HfLocation {
+  repo: string;
+  revision?: string;
+  path_prefix?: string;
+}
+
+export interface ModelSpec {
+  id: string;
+  suite: string;
+  name: string;
+  task?: string;
+  architecture?: string;
+  backend: BackendName | string;
+  format?: string;
+  size_mb: number | null;
+  status: ModelStatus;
+  files: string[];
+  hf: HfLocation | null;
+  config: Record<string, any>;
+  notes?: string;
+  input_format?: string;
+  example_input?: unknown;
+  output_format?: string;
+  example_output?: unknown;
+}
+
+export interface ModelInfo extends ModelSpec {
+  loaded: boolean;
+}
+
+export interface RegistryData {
+  schema_version: number;
+  generated?: string;
+  status_legend?: Record<string, string>;
+  models: ModelSpec[];
+}
+
+export interface ModClusterOptions {
+  /** LRU memory budget for loaded models. null or undefined means no limit. */
+  maxMemoryMB?: number | null;
+  /** Node: weight cache directory (default ~/.cache/modcluster). Browser: IndexedDB database name. */
+  cacheDir?: string;
+  /** Never download; use the cache or localPaths only. */
+  offline?: boolean;
+  /** model id to a local file or directory (Node) or URL (browser) holding the weights. */
+  localPaths?: Record<string, string>;
+  /** ONNX Runtime intra-op threads. */
+  threads?: number;
+  /** Custom fetch implementation (defaults to globalThis.fetch). */
+  fetch?: typeof fetch;
+  /** Browser only: where onnxruntime-web loads its .wasm files from. */
+  wasmPaths?: string;
+}
+
+export interface RunOptions {
+  /** Turns text into token ids for BPE models (the JS SDK does not bundle a tokenizer). */
+  tokenize?: (text: string) => number[] | Promise<number[]>;
+  [key: string]: unknown;
+}
+
+export type CustomModelFn = (input: any, options?: RunOptions) => unknown | Promise<unknown>;
+export type StopIf = (step: string, output: any) => boolean;
+
+export interface PipelineOptions {
+  stopIf?: StopIf;
+  maxMemoryMB?: number | null;
+}
+
+export interface PipelineStep {
+  model: string;
+  output: any;
+  ms: number;
+}
+
+export interface PipelineResult {
+  output: any;
+  steps: PipelineStep[];
+  stoppedEarly: boolean;
+  stoppedAt: string | null;
+}
+
+export interface LoadedBackend {
+  readonly memoryBytes: number;
+  run(input: any, options?: RunOptions): Promise<unknown>;
+  close?(): void | Promise<void>;
+}
+
+export interface Entity {
+  type: string;
+  value: string;
+  start: number;
+  end: number;
+}
+
+/** The subset of onnxruntime-node / onnxruntime-web the SDK uses. */
+export interface OrtTensor {
+  readonly data: ArrayLike<number | bigint>;
+  readonly dims: readonly number[];
+}
+export interface OrtSession {
+  readonly inputNames: readonly string[];
+  readonly outputNames: readonly string[];
+  run(feeds: Record<string, unknown>): Promise<Record<string, OrtTensor>>;
+  release?(): Promise<void>;
+}
+export interface OrtLike {
+  InferenceSession: { create(source: any, options?: any): Promise<OrtSession> };
+  Tensor: new (type: string, data: any, dims: readonly number[]) => unknown;
+  env?: any;
+}

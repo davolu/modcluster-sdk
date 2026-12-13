@@ -1,0 +1,93 @@
+{
+  "name": "modcluster",
+  "version": "0.1.0",
+  "description": "Run tiny CPU-only ModCluster specialist AI models locally in Node.js and the browser (ONNX Runtime + WASM). Zero GPU required.",
+  "license": "Apache-2.0",
+  "author": "David Oluyale",
+  "homepage": "https://modcluster.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/davolu/modcluster-sdk.git",
+    "directory": "js"
+  },
+  "bugs": {
+    "url": "https://github.com/davolu/modcluster-sdk/issues"
+  },
+  "keywords": [
+    "ai",
+    "cpu",
+    "onnx",
+    "onnxruntime",
+    "wasm",
+    "local-ai",
+    "edge-ai",
+    "pii",
+    "privacy",
+    "prompt-injection",
+    "specialist-models",
+    "browser-ai",
+    "offline"
+  ],
+  "type": "module",
+  "main": "./dist/cjs/index.js",
+  "module": "./dist/esm/index.js",
+  "types": "./dist/esm/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/esm/index.d.ts",
+        "default": "./dist/esm/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/index.d.ts",
+        "default": "./dist/cjs/index.js"
+      }
+    },
+    "./web": {
+      "import": {
+        "types": "./dist/esm/web.d.ts",
+        "default": "./dist/esm/web.js"
+      },
+      "require": {
+        "types": "./dist/cjs/web.d.ts",
+        "default": "./dist/cjs/web.js"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "sync-registry": "node scripts/sync-registry.mjs",
+    "build": "npm run sync-registry && node scripts/clean.mjs && tsc -p tsconfig.esm.json && tsc -p tsconfig.cjs.json && node scripts/fix-cjs.mjs",
+    "test": "node --test test/*.test.mjs",
+    "prepublishOnly": "npm run build && npm test"
+  },
+  "peerDependencies": {
+    "onnxruntime-node": ">=1.17",
+    "onnxruntime-web": ">=1.17"
+  },
+  "peerDependenciesMeta": {
+    "onnxruntime-node": {
+      "optional": true
+    },
+    "onnxruntime-web": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "5.9.3",
+    "onnxruntime-node": "^1.23.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

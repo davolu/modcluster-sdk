@@ -1,0 +1,178 @@
+"""The modcluster command line: models, info, pull, run, serve, cache-clear."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from typing import Any, Dict, List, Optional
+
+from . import __version__
+from .client import ModCluster
+from .errors import ModClusterError
+
+
+def _client(args: argparse.Namespace) -> ModCluster:
+    if getattr(args, "local_models", None):
+        os.environ["MODCLUSTER_LOCAL_MODELS"] = args.local_models
+    local: Dict[str, str] = {}
+    for item in getattr(args, "local", None) or []:
+        if "=" not in item:
+            raise SystemExit("--local expects MODEL_ID=PATH, got %r" % item)
+        k, v = item.split("=", 1)
+        local[k] = v
+    return ModCluster(cache_dir=args.cache_dir, max_memory_mb=args.max_memory_mb, offline=args.offline, local_paths=local)
+
+
+def _read_input(value: str, as_json: bool) -> Any:
+    if value == "-":
+        text = sys.stdin.read()
+    elif os.path.isfile(value):
+        with open(value, "r", encoding="utf-8") as f:
+            text = f.read()
+    else:
+        text = value
+    return json.loads(text) if as_json else text
+
+
+def _print(obj: Any) -> None:
+    print(json.dumps(obj, indent=2, ensure_ascii=False))
+
+
+def _cmd_models(mc: ModCluster, args: argparse.Namespace) -> int:
+    models = mc.list_models(suite=args.suite, status=args.status)
+    if args.json:
+        _print(models)
+        return 0
+    print("%-38s %-12s %-9s %-8s %s" % ("MODEL", "STATUS", "BACKEND", "SIZE_MB", "ARCHITECTURE"))
+    for m in models:
+        size = "-" if m.get("size_mb") is None else "%.2f" % m["size_mb"]
+        print("%-38s %-12s %-9s %-8s %s" % (m["id"], m["status"], m["backend"], size, m.get("architecture", "")))
+    print("\n%d models. Status: ready = downloads on first use, private = run with --local, in-progress = not runnable yet." % len(models))
+    return 0
+
+
+def _fmt(value: Any) -> str:
+    if isinstance(value, str):
+        return value
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _cmd_info(mc: ModCluster, args: argparse.Namespace) -> int:
+    m = mc.info(args.model_id)
+    if args.json:
+        _print(m)
+        return 0
+    size = "unknown yet" if m.get("size_mb") is None else "%.2f MB" % m["size_mb"]
+    rows = [
+        ("Model", m["id"]),
+        ("Status", m.get("status", "")),
+        ("Task", m.get("task", "")),
+        ("Architecture", m.get("architecture", "")),
+        ("Backend", "%s (%s)" % (m.get("backend", ""), m.get("format", ""))),
+        ("Size", size),
+        ("Input format", m.get("input_format") or "not documented"),
+        ("Example input", _fmt(m["example_input"]) if m.get("example_input") is not None else "none"),
+        ("Output format", m.get("output_format") or "not documented"),
+        ("Example output", _fmt(m["example_output"]) if m.get("example_output") is not None
+         else "not available until the weights are released (status: %s)" % m.get("status")),
+        ("Notes", m.get("notes", "")),
+    ]
+    for k, v in rows:
+        print("%-15s %s" % (k + ":", v))
+    if m.get("example_input") is not None:
+        print("\nPython:  mc.run(%r, %r)" % (m["id"], m["example_input"]))
+    return 0
+
+
+def _cmd_run(mc: ModCluster, args: argparse.Namespace) -> int:
+    pos: List[str] = args.args
+    if args.models:
+        ids = [m.strip() for m in args.models.split(",") if m.strip()]
+        if len(pos) != 1:
+            raise SystemExit("usage: modcluster run --models m1,m2 <input_or_file>")
+        data = _read_input(pos[0], args.json_input)
+        if args.pipeline:
+            _print(mc.pipeline(ids)(data))
+        else:
+            _print(mc.run_many(ids, data))
+        return 0
+    if len(pos) != 2:
+        raise SystemExit("usage: modcluster run <model_id> <input_or_file>")
+    _print(mc.run(pos[0], _read_input(pos[1], args.json_input)))
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--cache-dir", default=os.environ.get("MODCLUSTER_CACHE", "~/.cache/modcluster"))
+    common.add_argument("--max-memory-mb", type=float, default=None, help="LRU memory budget for loaded models")
+    common.add_argument("--offline", action="store_true", help="never download, use the cache or local paths only")
+    common.add_argument("--local-models", default=None, help="directory with local weights (MODCLUSTER_LOCAL_MODELS)")
+    common.add_argument("--local", action="append", metavar="MODEL_ID=PATH", help="weights path for one model (repeatable)")
+
+    p = argparse.ArgumentParser(prog="modcluster", description="Run tiny CPU-only ModCluster specialist models locally.")
+    p.add_argument("--version", action="version", version="modcluster " + __version__)
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    s = sub.add_parser("models", parents=[common], help="list models in the registry")
+    s.add_argument("--suite")
+    s.add_argument("--status", choices=["ready", "private", "in-progress"])
+    s.add_argument("--json", action="store_true")
+
+    s = sub.add_parser("info", parents=[common], help="show a model's architecture, size, input format and examples")
+    s.add_argument("model_id")
+    s.add_argument("--json", action="store_true")
+
+    s = sub.add_parser("pull", parents=[common], help="download a model's weights into the cache")
+    s.add_argument("model_id")
+
+    s = sub.add_parser("run", parents=[common], help="run one model, or several with --models")
+    s.add_argument("args", nargs="+", metavar="ARG", help="<model_id> <input> or, with --models, <input>. Input may be text, a file path, or - for stdin")
+    s.add_argument("--models", help="comma-separated model ids to run in parallel on the same input")
+    s.add_argument("--pipeline", action="store_true", help="with --models: chain them in order instead of running in parallel")
+    s.add_argument("--json-input", action="store_true", help="parse the input as JSON")
+
+    s = sub.add_parser("serve", parents=[common], help="serve models over local HTTP")
+    s.add_argument("--models", help="comma-separated model ids to allow (default: all)")
+    s.add_argument("--host", default="127.0.0.1")
+    s.add_argument("--port", type=int, default=8080)
+    s.add_argument("--preload", action="store_true")
+
+    sub.add_parser("cache-clear", parents=[common], help="delete the local weight cache")
+    return p
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    args = build_parser().parse_args(argv)
+    mc = _client(args)
+    try:
+        if args.cmd == "models":
+            return _cmd_models(mc, args)
+        if args.cmd == "info":
+            return _cmd_info(mc, args)
+        if args.cmd == "pull":
+            _print({"model": args.model_id, "paths": mc.pull(args.model_id)})
+            return 0
+        if args.cmd == "run":
+            return _cmd_run(mc, args)
+        if args.cmd == "serve":
+            from .server import serve
+
+            ids = [m.strip() for m in args.models.split(",")] if args.models else None
+            serve(mc, ids, args.host, args.port, args.preload)
+            return 0
+        if args.cmd == "cache-clear":
+            mc.clear_cache()
+            print("cleared " + mc.cache.cache_dir)
+            return 0
+    except ModClusterError as e:
+        print("error: %s" % e, file=sys.stderr)
+        return 2
+    finally:
+        mc.close()
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

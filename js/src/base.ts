@@ -1,0 +1,158 @@
+import { BackendUnavailableError, ModelNotAvailableError, UnknownModelError } from "./errors.js";
+import { LruMemory } from "./lru.js";
+import { OnnxBackend } from "./onnx.js";
+import { Pipeline } from "./pipeline.js";
+import { Registry } from "./registry.js";
+import type { CustomModelFn, LoadedBackend, ModClusterOptions, ModelInfo, ModelSpec, ModelStatus, OrtLike, PipelineOptions, RunOptions } from "./types.js";
+
+const MB = 1024 * 1024;
+
+export interface ResolvedWeights {
+  /** The .onnx model as a file path (Node) or bytes (browser). */
+  model: string | Uint8Array;
+  bytes: number;
+}
+
+interface Custom {
+  fn: CustomModelFn;
+  spec: ModelSpec;
+  bytes: number;
+}
+
+/** Shared logic for the Node and browser clients: catalog, lazy loading, LRU budget, run / runMany / pipeline. */
+export abstract class ModClusterBase {
+  readonly registry: Registry;
+  readonly options: ModClusterOptions;
+  protected lru: LruMemory<LoadedBackend>;
+  protected custom: Map<string, Custom>;
+  protected pending = new Map<string, Promise<LoadedBackend>>();
+
+  constructor(options: ModClusterOptions = {}, registry?: Registry, custom?: Map<string, Custom>) {
+    this.options = { ...options, localPaths: { ...(options.localPaths ?? {}) } };
+    this.registry = registry ?? new Registry();
+    this.custom = custom ?? new Map();
+    this.lru = new LruMemory<LoadedBackend>(options.maxMemoryMB ?? null, (_id, b) => void b.close?.());
+  }
+
+  protected abstract resolveWeights(spec: ModelSpec): Promise<ResolvedWeights>;
+  protected abstract loadOrt(): Promise<OrtLike>;
+  protected abstract child(maxMemoryMB: number | null): ModClusterBase;
+
+  get maxMemoryMB(): number | null {
+    return this.lru.maxMemoryMB;
+  }
+  get memoryUsedMB(): number {
+    return this.lru.usedBytes / MB;
+  }
+  get evictions(): number {
+    return this.lru.evictions;
+  }
+  loadedModels(): string[] {
+    return this.lru.ids();
+  }
+
+  listModels(filter: { suite?: string; status?: ModelStatus } = {}): ModelSpec[] {
+    const out = this.registry.list(filter);
+    for (const c of [...this.custom.values()].sort((a, b) => a.spec.id.localeCompare(b.spec.id))) {
+      if ((!filter.suite || c.spec.suite === filter.suite) && (!filter.status || c.spec.status === filter.status)) out.push({ ...c.spec });
+    }
+    return out;
+  }
+
+  /** Architecture, size, status, input format, example input and example output for one model. */
+  info(id: string): ModelInfo {
+    const c = this.custom.get(id);
+    const spec = c ? { ...c.spec } : this.registry.get(id);
+    return { ...spec, loaded: this.lru.has(id) };
+  }
+
+  /** Registers an in-process model (any function) under a suite/model-name id. */
+  register(id: string, fn: CustomModelFn, meta: { sizeMB?: number } & Partial<ModelSpec> = {}): void {
+    if (!id.includes("/")) throw new Error("model ids look like suite/model-name");
+    const [suite, name] = id.split("/");
+    const { sizeMB = 0, ...rest } = meta;
+    const spec: ModelSpec = { id, suite, name, backend: "custom", status: "ready", size_mb: sizeMB, files: [], hf: null, config: {}, ...rest };
+    this.unload(id);
+    this.custom.set(id, { fn, spec, bytes: Math.floor(sizeMB * MB) });
+  }
+
+  setLocalPath(id: string, path: string): void {
+    this.info(id);
+    this.options.localPaths![id] = path;
+  }
+
+  protected notAvailable(spec: ModelSpec): ModelNotAvailableError {
+    return new ModelNotAvailableError(
+      spec.id + " is " + spec.status + ": " + (spec.notes ?? "") + " Its weights are not published yet. If you have them, pass localPaths: { '" + spec.id + "': '/path/to/file' }.",
+    );
+  }
+
+  async load(id: string): Promise<LoadedBackend> {
+    const hit = this.lru.get(id);
+    if (hit) return hit;
+    const inflight = this.pending.get(id);
+    if (inflight) return inflight;
+    const p = (async () => {
+      const backend = await this.build(id);
+      try {
+        this.lru.set(id, backend, backend.memoryBytes);
+      } catch (e) {
+        await backend.close?.();
+        throw e;
+      }
+      return backend;
+    })();
+    this.pending.set(id, p);
+    try {
+      return await p;
+    } finally {
+      this.pending.delete(id);
+    }
+  }
+
+  private async build(id: string): Promise<LoadedBackend> {
+    const c = this.custom.get(id);
+    if (c) return { memoryBytes: c.bytes, run: async (input, opts) => c.fn(input, opts) };
+    const spec = this.registry.get(id);
+    if (spec.backend !== "onnx") {
+      throw new BackendUnavailableError(
+        id + " uses the " + spec.backend + " backend. The JS SDK v0.1 runs ONNX and custom models; use the Python SDK, or run 'modcluster serve' and call it with ModClusterHttp.",
+      );
+    }
+    const w = await this.resolveWeights(spec);
+    const ort = await this.loadOrt();
+    return OnnxBackend.create(ort, spec, w.model, w.bytes, this.options.threads ?? 1);
+  }
+
+  async run(id: string, input: any, options?: RunOptions): Promise<any> {
+    const backend = await this.load(id);
+    return backend.run(input, options);
+  }
+
+  /** Runs several models on the same input concurrently; resolves to { modelId: output }. */
+  async runMany(ids: string[], input: any, options?: RunOptions): Promise<Record<string, any>> {
+    const unique = [...new Set(ids)];
+    for (const id of unique) this.info(id);
+    const outs = await Promise.all(unique.map((id) => this.run(id, input, options)));
+    return Object.fromEntries(unique.map((id, i) => [id, outs[i]]));
+  }
+
+  pipeline(ids: string[], options: PipelineOptions = {}): Pipeline {
+    const client = options.maxMemoryMB !== undefined && options.maxMemoryMB !== this.maxMemoryMB ? this.child(options.maxMemoryMB) : this;
+    return new Pipeline(client, ids, options.stopIf);
+  }
+
+  async unload(id: string): Promise<boolean> {
+    const b = this.lru.delete(id);
+    if (b) await b.close?.();
+    return !!b;
+  }
+
+  async close(): Promise<void> {
+    for (const id of this.loadedModels()) await this.unload(id);
+  }
+
+  protected assertId(id: string): void {
+    if (!this.custom.has(id) && !this.registry.has(id)) throw new UnknownModelError("Unknown model '" + id + "'");
+  }
+}

@@ -1,0 +1,46 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "modcluster"
+version = "0.1.0"
+description = "Run tiny CPU-only specialist AI models locally: Python API, CLI and local HTTP server. Zero GPU required."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{ name = "David Oluyale" }]
+requires-python = ">=3.9"
+dependencies = []
+keywords = ["ai", "cpu", "onnx", "local-inference", "specialist-models", "pii", "privacy", "mamba", "edge-ai"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Operating System :: OS Independent",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+
+[project.optional-dependencies]
+onnx = ["onnxruntime>=1.16", "numpy>=1.21"]
+numpy = ["numpy>=1.21"]
+lightgbm = ["lightgbm>=4.0", "numpy>=1.21"]
+hub = ["huggingface_hub>=0.20"]
+tokenizers = ["tokenizers>=0.15"]
+all = ["onnxruntime>=1.16", "numpy>=1.21", "lightgbm>=4.0", "huggingface_hub>=0.20", "tokenizers>=0.15"]
+dev = ["pytest>=7", "build>=1.0", "onnxruntime>=1.16", "numpy>=1.21", "lightgbm>=4.0"]
+
+[project.urls]
+Homepage = "https://modcluster.com"
+Repository = "https://github.com/davolu/modcluster-sdk"
+Issues = "https://github.com/davolu/modcluster-sdk/issues"
+
+[project.scripts]
+modcluster = "modcluster.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+modcluster = ["data/models.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

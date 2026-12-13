@@ -1,0 +1,29 @@
+# environments and dependencies
+.venv/
+venv/
+env/
+node_modules/
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+
+# build output
+dist/
+build/
+*.tgz
+
+# model weights and data never belong in this repo
+*.onnx
+*.cr4
+*.cr4g
+*.pt
+*.bin
+*.npz
+*.safetensors
+*.gguf
+*.pkl
+
+# secrets
+.env
+.env.*

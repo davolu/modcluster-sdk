@@ -1,0 +1,4 @@
+include README.md LICENSE
+include src/modcluster/data/models.json
+prune tests
+global-exclude *.onnx *.cr4 *.cr4g *.pt *.bin *.npz *.pyc
