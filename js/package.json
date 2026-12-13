@@ -1,7 +1,7 @@
 {
   "name": "modcluster",
-  "version": "0.1.0",
-  "description": "Run tiny CPU-only ModCluster specialist AI models locally in Node.js and the browser (ONNX Runtime + WASM). Zero GPU required.",
+  "version": "0.2.0",
+  "description": "Specialist AI models for Node.js and the browser, with a hosted API and local execution.",
   "license": "Apache-2.0",
   "author": "David Oluyale",
   "homepage": "https://modcluster.com",

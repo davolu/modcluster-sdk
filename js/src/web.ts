@@ -1,8 +1,9 @@
 /** Browser entry point (modcluster/web): IndexedDB weight cache, onnxruntime-web WASM SIMD (optional peer dependency). */
+import { USER_AGENT, fetchDownloadManifest, safeFilename, verifiedBytes } from "./api.js";
 import { ModClusterBase, type ResolvedWeights } from "./base.js";
 import { ModelNotAvailableError, BackendUnavailableError } from "./errors.js";
 import type { Registry } from "./registry.js";
-import type { ModClusterOptions, ModelSpec, OrtLike } from "./types.js";
+import type { ModClusterOptions, ModelSpec, OrtLike, RunMode } from "./types.js";
 
 export * from "./errors.js";
 export * from "./types.js";
@@ -12,7 +13,7 @@ export { Pipeline } from "./pipeline.js";
 export { ModClusterHttp } from "./http.js";
 export { parseCr4Header } from "./cr4.js";
 export type { Cr4Header } from "./cr4.js";
-export const VERSION = "0.1.0";
+export { SDK_VERSION as VERSION } from "./api.js";
 
 const STORE = "weights";
 
@@ -115,30 +116,65 @@ export class ModCluster extends ModClusterBase {
   }
 
   private async fetchBytes(url: string): Promise<Uint8Array> {
-    const f = this.options.fetch ?? globalThis.fetch;
-    const res = await f(url);
+    const res = await this.fetchImpl()(url, { headers: { "User-Agent": USER_AGENT } });
     if (!res.ok) throw new ModelNotAvailableError("Download of " + url + " failed with HTTP " + res.status);
     return new Uint8Array(await res.arrayBuffer());
   }
 
-  protected async resolveWeights(spec: ModelSpec): Promise<ResolvedWeights> {
-    const file = spec.files.find((f) => f.endsWith(".onnx")) ?? spec.files[0];
+  private weightName(spec: ModelSpec): string | undefined {
+    return spec.files.find((f) => f.endsWith(".onnx")) ?? spec.files[0];
+  }
+
+  protected async hasLocalWeights(spec: ModelSpec): Promise<boolean> {
+    if (this.options.localPaths?.[spec.id]) return true;
+    const file = this.weightName(spec);
+    if (!file) return false;
+    return Boolean(await this.store.get(spec.id + "/" + file));
+  }
+
+  protected async resolveWeights(spec: ModelSpec, mode: RunMode): Promise<ResolvedWeights> {
+    const file = this.weightName(spec);
     const local = this.options.localPaths?.[spec.id];
     if (local) {
-      const url = local.endsWith("/") ? local + file : local;
+      const url = file && local.endsWith("/") ? local + file : local;
       const bytes = await this.fetchBytes(url);
-      return { model: bytes, bytes: bytes.byteLength };
+      return { model: bytes, bytes: bytes.byteLength, paths: file ? [file] : [] };
     }
-    if (!file) throw this.notAvailable(spec);
-    const key = spec.id + "/" + file;
-    const cached = await this.store.get(key);
-    if (cached) return { model: cached, bytes: cached.byteLength };
-    if (spec.status !== "ready" || !spec.hf?.repo) throw this.notAvailable(spec);
+    if (file) {
+      const cached = await this.store.get(spec.id + "/" + file);
+      if (cached) return { model: cached, bytes: cached.byteLength, paths: [file] };
+    }
+    if (this.wantsApiDownload(mode)) {
+      if (this.options.offline) throw new ModelNotAvailableError(spec.id + " is not in the browser cache and offline is set");
+      return this.downloadFromApi(spec);
+    }
+    if (!file || spec.status !== "ready" || !spec.hf?.repo) throw this.notAvailable(spec);
     if (this.options.offline) throw new ModelNotAvailableError(spec.id + " is not in the browser cache and offline is set");
     const remote = ((spec.hf.path_prefix ?? "").replace(/^\/|\/$/g, "") + "/" + file).replace(/^\//, "");
     const bytes = await this.fetchBytes("https://huggingface.co/" + spec.hf.repo + "/resolve/" + (spec.hf.revision ?? "main") + "/" + remote);
-    await this.store.set(key, bytes);
-    return { model: bytes, bytes: bytes.byteLength };
+    await this.store.set(spec.id + "/" + file, bytes);
+    return { model: bytes, bytes: bytes.byteLength, paths: [file] };
+  }
+
+  private async downloadFromApi(spec: ModelSpec): Promise<ResolvedWeights> {
+    const key = this.resolveApiKey();
+    if (!key) throw new ModelNotAvailableError(spec.id + " needs an API key to download weights");
+    const manifest = await fetchDownloadManifest(this.fetchImpl(), this.resolveBaseUrl(), key, spec.id);
+    let chosen: Uint8Array | null = null;
+    let chosenName = "";
+    const names: string[] = [];
+    for (const file of manifest.files) {
+      const name = safeFilename(file.filename);
+      const bytes = await verifiedBytes(this.fetchImpl(), file);
+      await this.store.set(spec.id + "/" + name, bytes);
+      names.push(name);
+      if (!chosen || name.endsWith(".onnx")) {
+        chosen = bytes;
+        chosenName = name;
+      }
+    }
+    if (!chosen) throw new ModelNotAvailableError(spec.id + " download contained no files");
+    return { model: chosen, bytes: chosen.byteLength, paths: names.length ? names : [chosenName] };
   }
 
   async clearCache(): Promise<void> {

@@ -8,6 +8,7 @@ import sys
 from typing import Any, Dict, List, Optional
 
 from . import __version__
+from .auth import credentials_path, remove_credentials, save_credentials
 from .client import ModCluster
 from .errors import ModClusterError
 
@@ -21,7 +22,12 @@ def _client(args: argparse.Namespace) -> ModCluster:
             raise SystemExit("--local expects MODEL_ID=PATH, got %r" % item)
         k, v = item.split("=", 1)
         local[k] = v
-    return ModCluster(cache_dir=args.cache_dir, max_memory_mb=args.max_memory_mb, offline=args.offline, local_paths=local)
+    mode = getattr(args, "mode", "auto")
+    if args.cmd == "serve":
+        # The local server runs models on this machine. It does not proxy calls to the hosted API.
+        mode = "local"
+    return ModCluster(cache_dir=args.cache_dir, max_memory_mb=args.max_memory_mb, offline=args.offline, local_paths=local,
+                      api_key=getattr(args, "api_key", None), base_url=getattr(args, "base_url", None), mode=mode)
 
 
 def _read_input(value: str, as_json: bool) -> Any:
@@ -48,7 +54,7 @@ def _cmd_models(mc: ModCluster, args: argparse.Namespace) -> int:
     for m in models:
         size = "-" if m.get("size_mb") is None else "%.2f" % m["size_mb"]
         print("%-38s %-12s %-9s %-8s %s" % (m["id"], m["status"], m["backend"], size, m.get("architecture", "")))
-    print("\n%d models. Status: ready = downloads on first use, private = run with --local, in-progress = not runnable yet." % len(models))
+    print("\n%d models. Status: ready = public weights download on first use, private = hosted API or a local path, in-progress = not runnable yet." % len(models))
     return 0
 
 
@@ -110,8 +116,10 @@ def build_parser() -> argparse.ArgumentParser:
     common.add_argument("--offline", action="store_true", help="never download, use the cache or local paths only")
     common.add_argument("--local-models", default=None, help="directory with local weights (MODCLUSTER_LOCAL_MODELS)")
     common.add_argument("--local", action="append", metavar="MODEL_ID=PATH", help="weights path for one model (repeatable)")
+    common.add_argument("--api-key", default=None, help="ModCluster API key (else MODCLUSTER_API_KEY, else ~/.modcluster/credentials.json)")
+    common.add_argument("--base-url", default=None, help="API base URL (else MODCLUSTER_BASE_URL, else https://modcluster.com)")
 
-    p = argparse.ArgumentParser(prog="modcluster", description="Run tiny CPU-only ModCluster specialist models locally.")
+    p = argparse.ArgumentParser(prog="modcluster", description="Run ModCluster specialist AI models via the hosted API or a local runtime.")
     p.add_argument("--version", action="version", version="modcluster " + __version__)
     sub = p.add_subparsers(dest="cmd", required=True)
 
@@ -132,6 +140,13 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--models", help="comma-separated model ids to run in parallel on the same input")
     s.add_argument("--pipeline", action="store_true", help="with --models: chain them in order instead of running in parallel")
     s.add_argument("--json-input", action="store_true", help="parse the input as JSON")
+    s.add_argument("--mode", choices=["auto", "hosted", "local"], default="auto",
+                   help="auto: local weights, else hosted API, else a public download. hosted: always call the API. local: always run on CPU")
+
+    s = sub.add_parser("login", help="save an API key to ~/.modcluster/credentials.json")
+    s.add_argument("--api-key", default=None, help="API key. If omitted, read from the prompt or stdin")
+
+    sub.add_parser("logout", help="remove the saved API key")
 
     s = sub.add_parser("serve", parents=[common], help="serve models over local HTTP")
     s.add_argument("--models", help="comma-separated model ids to allow (default: all)")
@@ -143,8 +158,36 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+def _read_api_key(args: argparse.Namespace) -> str:
+    if args.api_key:
+        return args.api_key.strip()
+    if sys.stdin.isatty():
+        import getpass
+        return getpass.getpass("ModCluster API key: ").strip()
+    return sys.stdin.read().strip()
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.cmd == "login":
+        try:
+            key = _read_api_key(args)
+            if not key:
+                print("error: an API key is required. Get one at https://modcluster.com/dashboard", file=sys.stderr)
+                return 2
+            path = save_credentials(key)
+        except ModClusterError as e:
+            print("error: %s" % e, file=sys.stderr)
+            return 2
+        print("Saved API key to " + path)
+        return 0
+    if args.cmd == "logout":
+        path = credentials_path()
+        if remove_credentials(path):
+            print("Removed " + path)
+        else:
+            print("No saved API key at " + path)
+        return 0
     mc = _client(args)
     try:
         if args.cmd == "models":

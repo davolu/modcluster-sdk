@@ -1,9 +1,10 @@
-import { BackendUnavailableError, ModelNotAvailableError, UnknownModelError } from "./errors.js";
+import { DEFAULT_BASE_URL, hostedRun } from "./api.js";
+import { AuthenticationError, BackendUnavailableError, ModelNotAvailableError, UnknownModelError } from "./errors.js";
 import { LruMemory } from "./lru.js";
 import { OnnxBackend } from "./onnx.js";
 import { Pipeline } from "./pipeline.js";
 import { Registry } from "./registry.js";
-import type { CustomModelFn, LoadedBackend, ModClusterOptions, ModelInfo, ModelSpec, ModelStatus, OrtLike, PipelineOptions, RunOptions } from "./types.js";
+import type { CustomModelFn, LoadedBackend, ModClusterOptions, ModelInfo, ModelSpec, ModelStatus, OrtLike, PipelineOptions, RunMode, RunOptions } from "./types.js";
 
 const MB = 1024 * 1024;
 
@@ -11,6 +12,8 @@ export interface ResolvedWeights {
   /** The .onnx model as a file path (Node) or bytes (browser). */
   model: string | Uint8Array;
   bytes: number;
+  /** Every weight file, when the runtime stored them as paths or names. */
+  paths?: string[];
 }
 
 interface Custom {
@@ -34,9 +37,41 @@ export abstract class ModClusterBase {
     this.lru = new LruMemory<LoadedBackend>(options.maxMemoryMB ?? null, (_id, b) => void b.close?.());
   }
 
-  protected abstract resolveWeights(spec: ModelSpec): Promise<ResolvedWeights>;
+  protected abstract resolveWeights(spec: ModelSpec, mode: RunMode): Promise<ResolvedWeights>;
+  protected abstract hasLocalWeights(spec: ModelSpec): Promise<boolean>;
   protected abstract loadOrt(): Promise<OrtLike>;
   protected abstract child(maxMemoryMB: number | null): ModClusterBase;
+
+  protected savedApiKey(): string | undefined {
+    return undefined;
+  }
+
+  protected envValue(name: string): string | undefined {
+    if (typeof process === "undefined" || !process.env) return undefined;
+    const value = process.env[name];
+    return value && value.trim() ? value.trim() : undefined;
+  }
+
+  /** explicit apiKey, then MODCLUSTER_API_KEY, then the saved credentials file. null disables lookup. */
+  resolveApiKey(): string | undefined {
+    if (this.options.apiKey === null || this.options.apiKey === "") return undefined;
+    if (this.options.apiKey) return this.options.apiKey;
+    return this.envValue("MODCLUSTER_API_KEY") ?? this.savedApiKey();
+  }
+
+  resolveBaseUrl(): string {
+    return (this.options.baseUrl || this.envValue("MODCLUSTER_BASE_URL") || DEFAULT_BASE_URL).replace(/\/+$/, "");
+  }
+
+  protected fetchImpl(): typeof fetch {
+    return this.options.fetch ?? globalThis.fetch;
+  }
+
+  /** Private weights are pulled from the API only for an explicit local run (or pull()) when a key is set. */
+  protected wantsApiDownload(mode: RunMode): boolean {
+    if (this.options.offline) return false;
+    return mode === "local" && Boolean(this.resolveApiKey());
+  }
 
   get maxMemoryMB(): number | null {
     return this.lru.maxMemoryMB;
@@ -82,18 +117,33 @@ export abstract class ModClusterBase {
   }
 
   protected notAvailable(spec: ModelSpec): ModelNotAvailableError {
+    const notes = (spec.notes ?? "").trim();
     return new ModelNotAvailableError(
-      spec.id + " is " + spec.status + ": " + (spec.notes ?? "") + " Its weights are not published yet. If you have them, pass localPaths: { '" + spec.id + "': '/path/to/file' }.",
+      spec.id + " is " + spec.status + ": " + (notes ? notes + " " : "") +
+        "Set MODCLUSTER_API_KEY to run it on the hosted API (get a key at https://modcluster.com/dashboard), or pass localPaths.",
     );
   }
 
+  private async shouldHost(id: string, mode: RunMode): Promise<boolean> {
+    if (this.custom.has(id)) return false;
+    if (mode === "hosted") return true;
+    if (mode === "local") return false;
+    if (!this.registry.has(id)) return false;
+    if (await this.hasLocalWeights(this.registry.get(id))) return false;
+    return Boolean(this.resolveApiKey());
+  }
+
   async load(id: string): Promise<LoadedBackend> {
+    return this.loadInMode(id, this.options.mode ?? "auto");
+  }
+
+  private async loadInMode(id: string, mode: RunMode): Promise<LoadedBackend> {
     const hit = this.lru.get(id);
     if (hit) return hit;
     const inflight = this.pending.get(id);
     if (inflight) return inflight;
     const p = (async () => {
-      const backend = await this.build(id);
+      const backend = await this.build(id, mode);
       try {
         this.lru.set(id, backend, backend.memoryBytes);
       } catch (e) {
@@ -110,22 +160,50 @@ export abstract class ModClusterBase {
     }
   }
 
-  private async build(id: string): Promise<LoadedBackend> {
+  private async build(id: string, mode: RunMode): Promise<LoadedBackend> {
     const c = this.custom.get(id);
     if (c) return { memoryBytes: c.bytes, run: async (input, opts) => c.fn(input, opts) };
     const spec = this.registry.get(id);
     if (spec.backend !== "onnx") {
       throw new BackendUnavailableError(
-        id + " uses the " + spec.backend + " backend. The JS SDK v0.1 runs ONNX and custom models; use the Python SDK, or run 'modcluster serve' and call it with ModClusterHttp.",
+        id + " uses the " + spec.backend + " backend. The JS SDK runs ONNX and custom models; use the Python SDK for this backend, or run 'modcluster serve' and call it with ModClusterHttp.",
       );
     }
-    const w = await this.resolveWeights(spec);
+    const weights = await this.resolveWeights(spec, mode);
+    return this.openBackend(spec, weights);
+  }
+
+  /** Turns resolved weight files into a runnable backend. */
+  protected async openBackend(spec: ModelSpec, weights: ResolvedWeights): Promise<LoadedBackend> {
     const ort = await this.loadOrt();
-    return OnnxBackend.create(ort, spec, w.model, w.bytes, this.options.threads ?? 1);
+    return OnnxBackend.create(ort, spec, weights.model, weights.bytes, this.options.threads ?? 1);
+  }
+
+  /** Download weights into the local cache. Uses the authenticated API when an API key is set. */
+  async pull(id: string): Promise<string[]> {
+    if (this.custom.has(id)) return [];
+    this.info(id);
+    const mode: RunMode = this.resolveApiKey() ? "local" : "auto";
+    const weights = await this.resolveWeights(this.registry.get(id), mode);
+    if (weights.paths?.length) return weights.paths;
+    return typeof weights.model === "string" ? [weights.model] : [];
   }
 
   async run(id: string, input: any, options?: RunOptions): Promise<any> {
-    const backend = await this.load(id);
+    const mode = options?.mode ?? this.options.mode ?? "auto";
+    if (mode !== "auto" && mode !== "hosted" && mode !== "local") throw new Error("mode must be auto, hosted, or local");
+    if (await this.shouldHost(id, mode)) {
+      const key = this.resolveApiKey();
+      if (!key) {
+        throw new AuthenticationError(
+          "hosted mode needs an API key. Set MODCLUSTER_API_KEY, pass apiKey, or run 'modcluster login'. Get a key at https://modcluster.com/dashboard.",
+        );
+      }
+      const rest: Record<string, unknown> = { ...(options ?? {}) };
+      delete rest.mode;
+      return hostedRun(this.fetchImpl(), this.resolveBaseUrl(), key, id, input, rest);
+    }
+    const backend = await this.loadInMode(id, mode);
     return backend.run(input, options);
   }
 

@@ -38,6 +38,8 @@ export interface RegistryData {
   models: ModelSpec[];
 }
 
+export type RunMode = "auto" | "hosted" | "local";
+
 export interface ModClusterOptions {
   /** LRU memory budget for loaded models. null or undefined means no limit. */
   maxMemoryMB?: number | null;
@@ -53,11 +55,24 @@ export interface ModClusterOptions {
   fetch?: typeof fetch;
   /** Browser only: where onnxruntime-web loads its .wasm files from. */
   wasmPaths?: string;
+  /**
+   * auto (default): weights already on disk, else the hosted API when an API key is set, else a public download.
+   * hosted: always POST /api/v1/run. local: always run on CPU, downloading private weights when an API key is set.
+   */
+  mode?: RunMode;
+  /** API key. null skips the environment variable and the saved credentials file. */
+  apiKey?: string | null;
+  /** API origin. Defaults to MODCLUSTER_BASE_URL or https://modcluster.com. */
+  baseUrl?: string;
+  /** Node: credentials file. null skips ~/.modcluster/credentials.json. */
+  credentialsPath?: string | null;
 }
 
 export interface RunOptions {
   /** Turns text into token ids for BPE models (the JS SDK does not bundle a tokenizer). */
   tokenize?: (text: string) => number[] | Promise<number[]>;
+  /** Overrides the client mode for this call. */
+  mode?: RunMode;
   [key: string]: unknown;
 }
 

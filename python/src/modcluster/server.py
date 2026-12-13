@@ -15,7 +15,8 @@ from typing import Any, Dict, Iterable, Optional
 from . import __version__
 from ._json import to_jsonable
 from .client import ModCluster
-from .errors import BackendUnavailableError, MemoryBudgetError, ModelNotAvailableError, UnknownModelError
+from .errors import (AuthenticationError, BackendUnavailableError, MemoryBudgetError, ModClusterAPIError,
+                     ModelNotAvailableError, UnknownModelError)
 
 
 class _HttpError(Exception):
@@ -99,7 +100,9 @@ def make_server(client: ModCluster, models: Optional[Iterable[str]] = None, host
                 self._send(e.status, {"error": str(e)})
             except UnknownModelError as e:
                 self._send(404, {"error": str(e)})
-            except (ModelNotAvailableError, MemoryBudgetError, BackendUnavailableError) as e:
+            except AuthenticationError as e:
+                self._send(401, {"error": str(e)})
+            except (ModelNotAvailableError, MemoryBudgetError, BackendUnavailableError, ModClusterAPIError) as e:
                 self._send(409, {"error": str(e)})
             except Exception as e:  # surface model errors as JSON instead of dropping the connection
                 self._send(500, {"error": "%s: %s" % (type(e).__name__, e)})

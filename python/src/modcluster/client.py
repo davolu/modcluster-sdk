@@ -8,10 +8,14 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from ._json import to_jsonable
+from .api import hosted_run
+from .auth import resolve_api_key, resolve_base_url
 from .backends import BACKENDS, Backend, CallableBackend
 from .cache import DEFAULT_CACHE_DIR, WeightCache
-from .errors import MemoryBudgetError, UnknownModelError
+from .errors import AuthenticationError, MemoryBudgetError, UnknownModelError
 from .registry import Registry
+
+MODES = ("auto", "hosted", "local")
 
 StopIf = Callable[[str, Any], bool]
 _MB = 1024 * 1024
@@ -62,21 +66,41 @@ class _Loaded:
 
 
 class ModCluster:
-    """Run ModCluster specialist models locally on CPU."""
+    """Run ModCluster specialist models on the hosted API or locally on CPU.
+
+    mode="auto" (default) uses weights already on disk, otherwise the hosted API when an
+    API key is available, otherwise a public weight download. mode="hosted" always calls
+    POST /api/v1/run. mode="local" always runs on CPU and, when an API key is set, downloads
+    private weights from POST /api/v1/models/download first.
+    """
 
     def __init__(self, cache_dir: str = DEFAULT_CACHE_DIR, max_memory_mb: Optional[float] = None, offline: bool = False,
-                 local_paths: Optional[Dict[str, str]] = None, registry: Optional[Registry] = None, threads: Optional[int] = None):
+                 local_paths: Optional[Dict[str, str]] = None, registry: Optional[Registry] = None, threads: Optional[int] = None,
+                 api_key: Optional[str] = None, base_url: Optional[str] = None, mode: str = "auto"):
+        if mode not in MODES:
+            raise ValueError("mode must be auto, hosted, or local, got %r" % (mode,))
         self.registry = registry or Registry.load()
         self.cache = WeightCache(cache_dir, offline)
         self.offline = self.cache.offline
         self.max_memory_mb = max_memory_mb
         self.threads = threads
+        self.mode = mode
+        self._api_key = api_key
+        self._base_url = base_url
         self.evictions = 0
         self._local: Dict[str, str] = dict(local_paths or {})
         self._custom: Dict[str, Dict[str, Any]] = {}
         self._loaded: "OrderedDict[str, _Loaded]" = OrderedDict()
         self._lock = threading.RLock()
         self._load_locks: Dict[str, threading.Lock] = {}
+
+    def _resolved_api_key(self) -> Optional[str]:
+        if self._api_key is not None:
+            return self._api_key.strip() or None
+        return resolve_api_key(None)
+
+    def _resolved_base_url(self) -> str:
+        return resolve_base_url(self._base_url)
 
     # catalog
     def list_models(self, suite: Optional[str] = None, status: Optional[str] = None) -> List[Dict[str, Any]]:
@@ -111,10 +135,16 @@ class ModCluster:
         self._local[model_id] = path
 
     def pull(self, model_id: str) -> List[str]:
-        """Make sure the weights are on disk (downloads on first use) and return their paths."""
+        """Make sure the weights are on disk and return their paths.
+
+        When an API key is available, private weights are fetched from
+        POST /api/v1/models/download. Otherwise a public Hugging Face repo is used.
+        """
         if model_id in self._custom:
             return []
-        return self.cache.resolve(self.registry.get(model_id), self._local.get(model_id))
+        key = self._resolved_api_key()
+        return self.cache.resolve(self.registry.get(model_id), self._local.get(model_id),
+                                  api_key=key, base_url=self._resolved_base_url(), authenticated=bool(key))
 
     def clear_cache(self, model_id: Optional[str] = None) -> None:
         if model_id:
@@ -166,17 +196,19 @@ class ModCluster:
         for v in victims:
             v.backend.close()
 
-    def _build(self, model_id: str) -> Backend:
+    def _build(self, model_id: str, mode: str) -> Backend:
         if model_id in self._custom:
             c = self._custom[model_id]
             return CallableBackend(c["spec"], c["fn"], c["bytes"])
         spec = self.registry.get(model_id)
         if spec["backend"] not in BACKENDS:
             raise UnknownModelError("%s uses backend %r which is not installed" % (model_id, spec["backend"]))
-        paths = self.cache.resolve(spec, self._local.get(model_id))
+        key = self._resolved_api_key()
+        paths = self.cache.resolve(spec, self._local.get(model_id), api_key=key, base_url=self._resolved_base_url(),
+                                   authenticated=mode == "local" and bool(key))
         return BACKENDS[spec["backend"]](spec, paths, self.threads)
 
-    def load(self, model_id: str) -> Backend:
+    def load(self, model_id: str, mode: Optional[str] = None) -> Backend:
         with self._lock:
             hit = self._loaded.get(model_id)
             if hit:
@@ -189,7 +221,7 @@ class ModCluster:
                 if hit:
                     self._loaded.move_to_end(model_id)
                     return hit.backend
-            backend = self._build(model_id)
+            backend = self._build(model_id, mode or self.mode)
             nbytes = int(backend.memory_bytes)
             try:
                 self._make_room(nbytes, model_id)
@@ -200,9 +232,38 @@ class ModCluster:
                 self._loaded[model_id] = _Loaded(backend, nbytes)
             return backend
 
+    def _route(self, model_id: str, mode: str) -> str:
+        """Return 'hosted' or 'local' for this call."""
+        if model_id in self._custom:
+            return "local"
+        if mode == "hosted":
+            return "hosted"
+        if mode == "local":
+            return "local"
+        spec = self.registry.get(model_id)
+        if self.cache.available(spec, self._local.get(model_id)):
+            return "local"
+        if self._resolved_api_key():
+            return "hosted"
+        return "local"
+
+    def _hosted(self, model_id: str, input_data: Any, options: Dict[str, Any]) -> Any:
+        key = self._resolved_api_key()
+        if not key:
+            raise AuthenticationError(
+                "hosted mode needs an API key. Set MODCLUSTER_API_KEY, pass api_key=..., "
+                "or run 'modcluster login'. Get a key at https://modcluster.com/dashboard."
+            )
+        return hosted_run(self._resolved_base_url(), key, model_id, input_data, options)
+
     # inference
     def run(self, model_id: str, input_data: Any, **kwargs: Any) -> Any:
-        return to_jsonable(self.load(model_id).run(input_data, **kwargs))
+        mode = kwargs.pop("mode", None) or self.mode
+        if mode not in MODES:
+            raise ValueError("mode must be auto, hosted, or local, got %r" % (mode,))
+        if self._route(model_id, mode) == "hosted":
+            return self._hosted(model_id, input_data, kwargs)
+        return to_jsonable(self.load(model_id, mode).run(input_data, **kwargs))
 
     def run_many(self, model_ids: Sequence[str], input_data: Any, max_workers: Optional[int] = None, **kwargs: Any) -> Dict[str, Any]:
         """Run several models on the same input in parallel threads; returns {model_id: output}."""
@@ -223,7 +284,8 @@ class ModCluster:
         return Pipeline(client, model_ids, stop_if)
 
     def _child(self, max_memory_mb: Optional[float]) -> "ModCluster":
-        child = ModCluster(self.cache.cache_dir, max_memory_mb, self.offline, dict(self._local), self.registry, self.threads)
+        child = ModCluster(self.cache.cache_dir, max_memory_mb, self.offline, dict(self._local), self.registry, self.threads,
+                           api_key=self._api_key, base_url=self._base_url, mode=self.mode)
         child._custom = self._custom
         return child
 

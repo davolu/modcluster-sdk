@@ -1,6 +1,6 @@
 # modcluster (JavaScript / TypeScript)
 
-Run tiny CPU-only ModCluster specialist AI models locally in **Node.js** and the **browser**. Zero GPU required, and in the browser your users' data never leaves the tab.
+Specialist AI models for **Node.js** and the **browser**, with a hosted API and local execution. In the browser, a local run keeps your users' data in the tab.
 
 ```bash
 npm install modcluster onnxruntime-node   # Node.js
@@ -11,7 +11,8 @@ npm install modcluster onnxruntime-web    # Browser
 import { ModCluster } from "modcluster";          // Node.js
 // import { ModCluster } from "modcluster/web";   // Browser: onnxruntime-web WASM SIMD + IndexedDB weight cache
 
-const mc = new ModCluster({ maxMemoryMB: 128 });
+const mc = new ModCluster({ maxMemoryMB: 128 }); // mode "auto": local weights, else hosted API, else a public download
+const review = await mc.run("code-review/python-secrets", source); // hosted when MODCLUSTER_API_KEY or ~/.modcluster/credentials.json is set
 console.log(mc.info("privacy/pii-detector"));     // architecture, size_mb, input_format, example_input, example_output
 
 const out = await mc.run("privacy/pii-detector", "My SSN is 123-45-6789");
@@ -24,7 +25,8 @@ await guard.run(draft);
 
 - Dual ESM and CommonJS builds with TypeScript types (`require("modcluster")` works).
 - `onnxruntime-node` and `onnxruntime-web` are optional peer dependencies: install the one you need.
-- Weights that are not published yet: `new ModCluster({ localPaths: { "privacy/pii-detector": "/path/model.onnx" } })` (a URL in the browser).
+- Hosted calls use `POST /api/v1/run`. `mode: "local"` downloads private weights from `POST /api/v1/models/download` when `apiKey`, `MODCLUSTER_API_KEY`, or `~/.modcluster/credentials.json` is set, checks sha256, and runs them locally. Get a key at https://modcluster.com/dashboard.
+- Weights you already have: `new ModCluster({ localPaths: { "privacy/pii-detector": "/path/model.onnx" } })` (a URL in the browser).
 - 4-bit `cr4`, NumPy and LightGBM models: run `modcluster serve` (Python package) and call it with `new ModClusterHttp("http://127.0.0.1:8080")`.
 - Browser multi-threading needs `COOP`/`COEP` headers on your site; otherwise models run single-threaded WASM SIMD.
 
