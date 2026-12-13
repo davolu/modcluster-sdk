@@ -1,6 +1,6 @@
 {
   "name": "modcluster",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Specialist AI models for Node.js and the browser, with a hosted API and local execution.",
   "license": "Apache-2.0",
   "author": "David Oluyale",

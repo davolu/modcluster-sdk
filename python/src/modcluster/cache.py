@@ -17,6 +17,18 @@ from .errors import ModClusterAPIError, ModelNotAvailableError
 DEFAULT_CACHE_DIR = "~/.cache/modcluster"
 
 
+
+def hosted_only_error(spec: Dict[str, Any]) -> ModelNotAvailableError:
+    """The error for a private model called with no API key and no local weights."""
+    model_id = spec["id"]
+    if spec.get("status") == "in-progress":
+        return ModelNotAvailableError("%s is still in training (status in-progress) and is not runnable yet." % model_id)
+    return ModelNotAvailableError(
+        "%s runs on the hosted API. Set MODCLUSTER_API_KEY (get one free at modcluster.com/dashboard), "
+        "for example os.environ[\"MODCLUSTER_API_KEY\"] = \"mc_live_...\" or ModCluster(api_key=\"mc_live_...\"). "
+        "To run it offline with weights you already have, pass local_paths={%r: '/path/to/file'} "
+        "or set MODCLUSTER_LOCAL_MODELS." % (model_id, model_id))
+
 class WeightCache:
     def __init__(self, cache_dir: Optional[str] = None, offline: bool = False):
         self.cache_dir = os.path.abspath(os.path.expanduser(cache_dir or os.environ.get("MODCLUSTER_CACHE") or DEFAULT_CACHE_DIR))
@@ -71,13 +83,7 @@ class WeightCache:
         status = spec.get("status")
         hf = spec.get("hf") or {}
         if status != "ready" or not hf.get("repo"):
-            notes = (spec.get("notes") or "").strip()
-            detail = (notes + " ") if notes else ""
-            raise ModelNotAvailableError(
-                "%s is %s: %sSet MODCLUSTER_API_KEY to run it on the hosted API "
-                "(get a key at https://modcluster.com/dashboard), or pass "
-                "local_paths={%r: '/path/to/file'} or set MODCLUSTER_LOCAL_MODELS."
-                % (spec["id"], status, detail, spec["id"]))
+            raise hosted_only_error(spec)
         if self.offline:
             raise ModelNotAvailableError("%s is not in the cache (%s) and offline=True" % (spec["id"], self.model_dir(spec)))
         return [self._download(spec, hf, f) for f in spec["files"]]

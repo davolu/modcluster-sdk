@@ -24,9 +24,18 @@ modcluster login            # saves the key to ~/.modcluster/credentials.json (m
 ```
 
 ```python
+# pip install -U "modcluster>=0.2.1"
+import os
 import modcluster as mc
 
-mc.run("code-review/python-secrets", text)          # hosted, no weight download
+os.environ["MODCLUSTER_API_KEY"] = "mc_live_..."  # get a free key at https://modcluster.com/dashboard
+# or: client = mc.ModCluster(api_key="mc_live_...")
+
+code = """import requests
+
+STRIPE_API_KEY = "pay_live_9fQ2kLmN8pR4tV7wY9zA3bCdE5"
+"""
+mc.run("code-review/python-secrets", code)          # hosted, no weight download
 mc.run("privacy/pii-detector", text, mode="local")  # download with the API key, then run locally
 ```
 
@@ -34,8 +43,13 @@ Get a key at [modcluster.com/dashboard](https://modcluster.com/dashboard). `MODC
 
 ## Quickstart (Python)
 
+Private specialist models (code review, content, video, audio and most suites) run on the hosted API, so set `MODCLUSTER_API_KEY` first. Without a key, the SDK raises ModelNotAvailableError with the same hint.
+
 ```python
+import os
 import modcluster as mc
+
+os.environ["MODCLUSTER_API_KEY"] = "mc_live_..."  # get a free key at https://modcluster.com/dashboard
 
 # 1. Single model
 redacted = mc.run("privacy/pii-redactor", "Please wire the payment. My SSN is 123-45-6789.")

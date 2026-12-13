@@ -26,7 +26,7 @@ def test_info_human_readable():
     assert r.returncode == 0, r.stderr
     for field in ("Architecture:", "Size:", "Input format:", "Example input:", "Example output:", "2.58 MB", "BiLSTM", "[SSN_1]"):
         assert field in r.stdout, field
-    r = cli("info", "audio/offline-asr")
+    r = cli("info", "legal/clause-classifier")
     assert r.returncode == 0 and "not available until the weights are released" in r.stdout
 
 
@@ -39,7 +39,7 @@ def test_info_json_and_unknown_model():
 
 
 def test_run_in_progress_model_fails_cleanly(tmp_path):
-    r = cli("run", "audio/offline-asr", "x", "--cache-dir", str(tmp_path))
+    r = cli("run", "legal/clause-classifier", "x", "--cache-dir", str(tmp_path))
     assert r.returncode == 2 and "in-progress" in r.stderr
 
 

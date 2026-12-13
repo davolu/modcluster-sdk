@@ -62,8 +62,18 @@ def test_pipeline_gets_own_memory_budget(mc):
 
 def test_in_progress_model_is_not_runnable(mc):
     with pytest.raises(ModelNotAvailableError) as e:
-        mc.run("audio/offline-asr", "x")
+        mc.run("legal/clause-classifier", "x")
     assert "in-progress" in str(e.value)
+
+
+def test_private_model_without_key_explains_the_hosted_api(mc, monkeypatch):
+    monkeypatch.delenv("MODCLUSTER_API_KEY", raising=False)
+    with pytest.raises(ModelNotAvailableError) as e:
+        mc.run("code-review/python-secrets", "x")
+    message = str(e.value)
+    assert "code-review/python-secrets runs on the hosted API" in message
+    assert "Set MODCLUSTER_API_KEY (get one free at modcluster.com/dashboard)" in message
+    assert "local_paths={'code-review/python-secrets'" in message
 
 
 def test_offline_and_missing_local_path(tmp_path):

@@ -11,7 +11,7 @@ from ._json import to_jsonable
 from .api import hosted_run
 from .auth import resolve_api_key, resolve_base_url
 from .backends import BACKENDS, Backend, CallableBackend
-from .cache import DEFAULT_CACHE_DIR, WeightCache
+from .cache import DEFAULT_CACHE_DIR, WeightCache, hosted_only_error
 from .errors import AuthenticationError, MemoryBudgetError, UnknownModelError
 from .registry import Registry
 
@@ -245,6 +245,8 @@ class ModCluster:
             return "local"
         if self._resolved_api_key():
             return "hosted"
+        if spec.get("status") != "ready":
+            raise hosted_only_error(spec)
         return "local"
 
     def _hosted(self, model_id: str, input_data: Any, options: Dict[str, Any]) -> Any:

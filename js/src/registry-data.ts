@@ -6,66 +6,309 @@ export const REGISTRY_DATA: RegistryData = {
   "generated": "2026-12-13",
   "status_legend": {
     "ready": "weights are public on Hugging Face and download on first use",
-    "private": "trained weights exist but are not published yet; run them with a local path",
+    "private": "trained weights exist but are not published; run them on the hosted API with MODCLUSTER_API_KEY, or offline with a local path",
     "in-progress": "training, exporting or benchmarking; not runnable yet"
   },
   "models": [
     {
-      "id": "audio/local-tts",
+      "id": "audio/call-qa-action-items",
       "suite": "audio",
-      "name": "local-tts",
-      "task": "local text to speech",
-      "architecture": "VITS (Piper format) trained from scratch on LJSpeech",
-      "backend": "onnx",
-      "format": "ONNX",
-      "size_mb": null,
-      "status": "in-progress",
+      "name": "call-qa-action-items",
+      "task": "Summary, Customer and overall sentiment, Action items (owner, task, due), Compliance flags",
+      "architecture": "116M Mamba English base with a Copy-Head, QAT int4 group-64, cr4gen runtime",
+      "backend": "custom",
+      "format": "int4 cr4g",
+      "size_mb": 63.44,
+      "status": "private",
       "files": [],
       "config": {},
       "hf": null,
-      "notes": "Training.",
-      "input_format": "text: one or more sentences to speak.",
-      "example_input": "Your order has shipped and will arrive on Tuesday.",
-      "output_format": "planned: {audio: 22.05 kHz waveform}",
-      "example_output": null
+      "notes": "Live in the modcluster.com Offline Audio and Voice Suite; runs on the hosted API with MODCLUSTER_API_KEY. Weights are private.",
+      "input_format": "JSON: {transcript} with one 'Speaker: text' line per turn. The product API also takes an audio file and transcribes it first.",
+      "example_input": {
+        "transcript": "Customer: Hi, I'm Ravi here. I'm having some trouble with my account. It's locked, you know.\nAgent: Olga here. Can you tell me your account number and email so I can check it out, Ravi?\nCustomer: Oh, yeah, it's 123456 and my email is ravi@example.com.\nAgent: Um, I'm seeing that your account is locked due to too many login attempts. We can unlock it if you reset your password. It's pretty easy, you know.\nCustomer: Alright, I'll do that. When should I do it?\nAgent: By the end of the month would be great, Ravi. That'll give you enough time to set it up.\nCustomer: Got it. Thanks a lot, Olga."
+      },
+      "output_format": "JSON, see example_output",
+      "example_output": {
+        "summary": "Ravi called about a locked account. Olga agreed to reset it by the end of the month.",
+        "customer_sentiment": "positive",
+        "overall_sentiment": "mixed",
+        "action_items": [
+          {
+            "owner": "Olga",
+            "task": "reset account password",
+            "due": "end of the month"
+          }
+        ],
+        "compliance_flags": [
+          "recording_disclosure_missing"
+        ],
+        "raw": "summary: Ravi called about a locked account. Olga agreed to reset it by the end of the month.\ncustomer sentiment: positive\noverall sentiment: mixed\naction: Olga | reset account password | end of the month\nflags: recording_disclosure_missing\n",
+        "timing": {
+          "prompt_tokens": 220,
+          "gen_tokens": 63,
+          "prefill_s": 0.4462,
+          "decode_s": 1.7532,
+          "wall_s": 2.217
+        }
+      }
+    },
+    {
+      "id": "audio/local-tts",
+      "suite": "audio",
+      "name": "local-tts",
+      "task": "22.05 kHz speech (WAV), Speed control, Single US English voice",
+      "architecture": "VITS (Piper format, medium), trained from scratch on LJSpeech, ONNX",
+      "backend": "custom",
+      "format": "VITS ONNX (Piper)",
+      "size_mb": 63.52,
+      "status": "private",
+      "files": [],
+      "config": {},
+      "hf": null,
+      "notes": "Live in the modcluster.com Offline Audio and Voice Suite; runs on the hosted API with MODCLUSTER_API_KEY. Weights are private. Early version (epoch 81 of 85). The Piper and espeak-ng runtime is GPL licensed.",
+      "input_format": "JSON: {input, speed}; returns audio_wav_base64 plus a round-trip transcript check",
+      "example_input": {
+        "input": "I now propose that we establish by law an assurance against any such ill balanced court in the future.",
+        "speed": 1
+      },
+      "output_format": "JSON, see example_output",
+      "example_output": {
+        "sample_rate": 22050,
+        "audio_seconds": 6.14,
+        "compute_seconds": 0.344,
+        "rtf": 0.056,
+        "model_status": "Early version (epoch 81 of 85)",
+        "audio_wav_base64": "<base64, rendered in the playground>",
+        "round_trip_asr": {
+          "heard": "i now propose that we established i long assurance against any such illvalanced court in the future",
+          "wer": 0.3158
+        }
+      }
     },
     {
       "id": "audio/offline-asr",
       "suite": "audio",
       "name": "offline-asr",
-      "task": "offline speech recognition with word timestamps",
-      "architecture": "Conformer-CTC + SentencePiece",
-      "backend": "onnx",
+      "task": "Transcript text, Word timestamps (40 ms), Real-time factor",
+      "architecture": "Conformer-CTC, 12 layers, d=384, 43.5M params, int8 ONNX",
+      "backend": "custom",
       "format": "int8 ONNX",
-      "size_mb": null,
-      "status": "in-progress",
+      "size_mb": 53.51,
+      "status": "private",
       "files": [],
       "config": {},
       "hf": null,
-      "notes": "Training.",
-      "input_format": "audio: path to a 16 kHz mono WAV file (or raw PCM samples).",
-      "example_input": "meeting.wav",
-      "output_format": "planned: {text, words: [{word, start, end}]}",
-      "example_output": null
+      "notes": "Live in the modcluster.com Offline Audio and Voice Suite; runs on the hosted API with MODCLUSTER_API_KEY. Weights are private.",
+      "input_format": "JSON: {sample} or {audio_base64} (WAV, FLAC or OGG, up to 60 s in the playground). The SDK and product API also take a file upload.",
+      "example_input": {
+        "sample": "librispeech_test_clean"
+      },
+      "output_format": "JSON, see example_output",
+      "example_output": {
+        "text": "the count had thrown himself back on his seat leaning his shoulders against the partition of the tent and remained thus his face buried in his hands with heaving chest and restless limbs",
+        "words": [
+          {
+            "word": "the",
+            "start": 0.28,
+            "end": 0.32
+          },
+          {
+            "word": "count",
+            "start": 0.44,
+            "end": 0.68
+          },
+          {
+            "word": "had",
+            "start": 0.76,
+            "end": 0.8
+          },
+          {
+            "word": "thrown",
+            "start": 1.04,
+            "end": 1.44
+          },
+          {
+            "word": "himself",
+            "start": 1.56,
+            "end": 2
+          },
+          {
+            "word": "back",
+            "start": 2.12,
+            "end": 2.36
+          },
+          {
+            "word": "on",
+            "start": 2.48,
+            "end": 2.52
+          },
+          {
+            "word": "his",
+            "start": 2.68,
+            "end": 2.72
+          },
+          {
+            "word": "seat",
+            "start": 2.84,
+            "end": 3.08
+          },
+          {
+            "word": "leaning",
+            "start": 3.56,
+            "end": 3.84
+          },
+          {
+            "word": "his",
+            "start": 3.96,
+            "end": 4
+          },
+          {
+            "word": "shoulders",
+            "start": 4.08,
+            "end": 4.48
+          },
+          {
+            "word": "against",
+            "start": 4.6,
+            "end": 4.76
+          },
+          {
+            "word": "the",
+            "start": 4.84,
+            "end": 4.88
+          },
+          {
+            "word": "partition",
+            "start": 4.96,
+            "end": 5.36
+          },
+          {
+            "word": "of",
+            "start": 5.56,
+            "end": 5.6
+          },
+          {
+            "word": "the",
+            "start": 5.68,
+            "end": 5.72
+          },
+          {
+            "word": "tent",
+            "start": 5.8,
+            "end": 6.04
+          },
+          {
+            "word": "and",
+            "start": 6.28,
+            "end": 6.32
+          },
+          {
+            "word": "remained",
+            "start": 6.44,
+            "end": 6.84
+          },
+          {
+            "word": "thus",
+            "start": 6.96,
+            "end": 7.2
+          },
+          {
+            "word": "his",
+            "start": 7.8,
+            "end": 7.84
+          },
+          {
+            "word": "face",
+            "start": 7.96,
+            "end": 8.2
+          },
+          {
+            "word": "buried",
+            "start": 8.6,
+            "end": 8.92
+          },
+          {
+            "word": "in",
+            "start": 8.96,
+            "end": 9
+          },
+          {
+            "word": "his",
+            "start": 9.12,
+            "end": 9.16
+          },
+          {
+            "word": "hands",
+            "start": 9.24,
+            "end": 9.6
+          },
+          {
+            "word": "with",
+            "start": 10.04,
+            "end": 10.08
+          },
+          {
+            "word": "heaving",
+            "start": 10.32,
+            "end": 10.64
+          },
+          {
+            "word": "chest",
+            "start": 10.68,
+            "end": 11
+          },
+          {
+            "word": "and",
+            "start": 11.52,
+            "end": 11.56
+          },
+          {
+            "word": "restless",
+            "start": 11.72,
+            "end": 12.16
+          },
+          {
+            "word": "limbs",
+            "start": 12.24,
+            "end": 12.56
+          }
+        ],
+        "audio_seconds": 13.16,
+        "compute_seconds": 0.463,
+        "rtf": 0.0352,
+        "reference": "the count had thrown himself back on his seat leaning his shoulders against the partition of the tent and remained thus his face buried in his hands with heaving chest and restless limbs",
+        "wer_vs_reference": 0
+      }
     },
     {
       "id": "audio/voice-isolator",
       "suite": "audio",
       "name": "voice-isolator",
-      "task": "streaming voice isolation and denoising",
-      "architecture": "causal GRU complex-mask model",
-      "backend": "onnx",
+      "task": "Clean 16 kHz speech (WAV), Background noise removed, Real-time factor",
+      "architecture": "causal 3-layer GRU (h=512) complex-mask denoiser, 5.1M params, STFT 512/128 at 16 kHz, int8 ONNX",
+      "backend": "custom",
       "format": "int8 ONNX",
-      "size_mb": null,
-      "status": "in-progress",
+      "size_mb": 19.32,
+      "status": "private",
       "files": [],
       "config": {},
       "hf": null,
-      "notes": "Training.",
-      "input_format": "audio: path to a WAV file; processed in 2 s streaming chunks.",
-      "example_input": "noisy_call.wav",
-      "output_format": "planned: {audio: cleaned waveform}",
-      "example_output": null
+      "notes": "Live in the modcluster.com Offline Audio and Voice Suite; runs on the hosted API with MODCLUSTER_API_KEY. Weights are private.",
+      "input_format": "JSON: {sample} or {audio_base64}; returns audio_wav_base64 plus timing",
+      "example_input": {
+        "sample": "noisy_speech_5db"
+      },
+      "output_format": "JSON, see example_output",
+      "example_output": {
+        "audio_seconds": 13.16,
+        "compute_seconds": 0.403,
+        "rtf": 0.0306,
+        "input_level_db": -27.42,
+        "output_level_db": -28.3,
+        "audio_wav_base64": "<base64, rendered in the playground>",
+        "note": "Output is 16 kHz mono speech with background noise removed."
+      }
     },
     {
       "id": "code-review/go-concurrency",
@@ -233,6 +476,183 @@ export const REGISTRY_DATA: RegistryData = {
             "title": "Command injection",
             "severity": "high",
             "confidence": 0.9999
+          }
+        ]
+      }
+    },
+    {
+      "id": "code-review/java-crypto-secrets",
+      "suite": "code-review",
+      "name": "java-crypto-secrets",
+      "task": "Java crypto and secrets misuse review",
+      "architecture": "116M Mamba (24 layers, d_model 768) + Copy-Head, int4 group-64 native weights",
+      "backend": "cr4",
+      "format": "cr4",
+      "size_mb": 63.05,
+      "status": "private",
+      "files": [
+        "java_model15_int4g64.cr4"
+      ],
+      "config": {},
+      "hf": null,
+      "notes": "Live in ModCluster Code Review on modcluster.com; runs on the hosted API with MODCLUSTER_API_KEY. Weights are private. Small-sample evaluation. Returns: java_hardcoded_secret, java_weak_hash, java_weak_cipher_mode, java_insecure_random.",
+      "input_format": "object: {path, content}; the file path picks the language and each changed line is scored.",
+      "example_input": "// src/main/java/com/acme/api/CustomerService.java\npackage com.acme.api;\n\nimport java.io.FileInputStream;\nimport java.io.ObjectInputStream;\nimport java.security.MessageDigest;\nimport java.sql.Connection;\nimport java.sql.ResultSet;\nimport java.sql.Statement;\nimport java.util.Random;\nimport javax.net.ssl.HttpsURLConnection;\n\npublic class CustomerService {\n    private static final String DB_PASSWORD = \"Sup3rS3cretPassw0rd!\";\n    private static int counter = 0;\n\n    public ResultSet find(Connection conn, String name) throws Exception {\n        Statement stmt = conn.createStatement();\n        return stmt.executeQuery(\"SELECT id, email FROM customers WHERE name = '\" + name + \"'\");\n    }\n\n    public Object load(String path) throws Exception {\n        ObjectInputStream in = new ObjectInputStream(new FileInputStream(path));\n        return in.readObject();\n    }\n\n    public void trustAll() {\n        HttpsURLConnection.setDefaultHostnameVerifier((hostname, session) -> true);\n    }\n\n    public byte[] hash(String password) throws Exception {\n        return MessageDigest.getInstance(\"MD5\").digest(password.getBytes());\n    }\n\n    public int token() {\n        return new Random().nextInt(1000000);\n    }\n\n    public boolean isAdmin(String role) {\n        return role == \"admin\";\n    }\n\n    public void read(String path) {\n        try {\n            FileInputStream f = new FileInputStream(path);\n            f.read();\n        } catch (Exception e) {\n        }\n    }\n}\n",
+      "output_format": "{comments: [{path, line, findings: [{check, model, title, severity, confidence, threshold}]}]}",
+      "example_output": {
+        "path": "src/main/java/com/acme/api/CustomerService.java",
+        "findings": [
+          {
+            "line": 13,
+            "check": "java_hardcoded_secret",
+            "title": "Hardcoded secret",
+            "severity": "critical",
+            "confidence": 1
+          },
+          {
+            "line": 31,
+            "check": "java_weak_hash",
+            "title": "Weak hash",
+            "severity": "medium",
+            "confidence": 0.9999
+          },
+          {
+            "line": 35,
+            "check": "java_insecure_random",
+            "title": "Insecure randomness",
+            "severity": "medium",
+            "confidence": 0.9991
+          }
+        ]
+      }
+    },
+    {
+      "id": "code-review/java-errors-resources",
+      "suite": "code-review",
+      "name": "java-errors-resources",
+      "task": "Java errors, resources and threads review",
+      "architecture": "116M Mamba (24 layers, d_model 768) + Copy-Head, int4 group-64 native weights",
+      "backend": "cr4",
+      "format": "cr4",
+      "size_mb": 63.05,
+      "status": "private",
+      "files": [
+        "java_model16_int4g64.cr4"
+      ],
+      "config": {},
+      "hf": null,
+      "notes": "Live in ModCluster Code Review on modcluster.com; runs on the hosted API with MODCLUSTER_API_KEY. Weights are private. Small-sample evaluation. Returns: java_swallowed_exception, java_resource_leak, java_thread_unsafe_shared, java_string_reference_compare.",
+      "input_format": "object: {path, content}; the file path picks the language and each changed line is scored.",
+      "example_input": "// src/main/java/com/acme/api/CustomerService.java\npackage com.acme.api;\n\nimport java.io.FileInputStream;\nimport java.io.ObjectInputStream;\nimport java.security.MessageDigest;\nimport java.sql.Connection;\nimport java.sql.ResultSet;\nimport java.sql.Statement;\nimport java.util.Random;\nimport javax.net.ssl.HttpsURLConnection;\n\npublic class CustomerService {\n    private static final String DB_PASSWORD = \"Sup3rS3cretPassw0rd!\";\n    private static int counter = 0;\n\n    public ResultSet find(Connection conn, String name) throws Exception {\n        Statement stmt = conn.createStatement();\n        return stmt.executeQuery(\"SELECT id, email FROM customers WHERE name = '\" + name + \"'\");\n    }\n\n    public Object load(String path) throws Exception {\n        ObjectInputStream in = new ObjectInputStream(new FileInputStream(path));\n        return in.readObject();\n    }\n\n    public void trustAll() {\n        HttpsURLConnection.setDefaultHostnameVerifier((hostname, session) -> true);\n    }\n\n    public byte[] hash(String password) throws Exception {\n        return MessageDigest.getInstance(\"MD5\").digest(password.getBytes());\n    }\n\n    public int token() {\n        return new Random().nextInt(1000000);\n    }\n\n    public boolean isAdmin(String role) {\n        return role == \"admin\";\n    }\n\n    public void read(String path) {\n        try {\n            FileInputStream f = new FileInputStream(path);\n            f.read();\n        } catch (Exception e) {\n        }\n    }\n}\n",
+      "output_format": "{comments: [{path, line, findings: [{check, model, title, severity, confidence, threshold}]}]}",
+      "example_output": {
+        "path": "src/main/java/com/acme/api/CustomerService.java",
+        "findings": [
+          {
+            "line": 22,
+            "check": "java_resource_leak",
+            "title": "Resource leak",
+            "severity": "medium",
+            "confidence": 0.9977
+          },
+          {
+            "line": 39,
+            "check": "java_string_reference_compare",
+            "title": "String compared with ==",
+            "severity": "medium",
+            "confidence": 0.9999
+          },
+          {
+            "line": 44,
+            "check": "java_resource_leak",
+            "title": "Resource leak",
+            "severity": "medium",
+            "confidence": 1
+          },
+          {
+            "line": 46,
+            "check": "java_swallowed_exception",
+            "title": "Swallowed exception",
+            "severity": "low",
+            "confidence": 0.9998
+          }
+        ]
+      }
+    },
+    {
+      "id": "code-review/java-injection-deser",
+      "suite": "code-review",
+      "name": "java-injection-deser",
+      "task": "Java injection and deserialization review",
+      "architecture": "116M Mamba (24 layers, d_model 768) + Copy-Head, int4 group-64 native weights",
+      "backend": "cr4",
+      "format": "cr4",
+      "size_mb": 63.05,
+      "status": "private",
+      "files": [
+        "java_model13_int4g64.cr4"
+      ],
+      "config": {},
+      "hf": null,
+      "notes": "Live in ModCluster Code Review on modcluster.com; runs on the hosted API with MODCLUSTER_API_KEY. Weights are private. Small-sample evaluation. Returns: java_sql_injection, java_command_injection, java_unsafe_deserialization, java_xxe.",
+      "input_format": "object: {path, content}; the file path picks the language and each changed line is scored.",
+      "example_input": "// src/main/java/com/acme/api/CustomerService.java\npackage com.acme.api;\n\nimport java.io.FileInputStream;\nimport java.io.ObjectInputStream;\nimport java.security.MessageDigest;\nimport java.sql.Connection;\nimport java.sql.ResultSet;\nimport java.sql.Statement;\nimport java.util.Random;\nimport javax.net.ssl.HttpsURLConnection;\n\npublic class CustomerService {\n    private static final String DB_PASSWORD = \"Sup3rS3cretPassw0rd!\";\n    private static int counter = 0;\n\n    public ResultSet find(Connection conn, String name) throws Exception {\n        Statement stmt = conn.createStatement();\n        return stmt.executeQuery(\"SELECT id, email FROM customers WHERE name = '\" + name + \"'\");\n    }\n\n    public Object load(String path) throws Exception {\n        ObjectInputStream in = new ObjectInputStream(new FileInputStream(path));\n        return in.readObject();\n    }\n\n    public void trustAll() {\n        HttpsURLConnection.setDefaultHostnameVerifier((hostname, session) -> true);\n    }\n\n    public byte[] hash(String password) throws Exception {\n        return MessageDigest.getInstance(\"MD5\").digest(password.getBytes());\n    }\n\n    public int token() {\n        return new Random().nextInt(1000000);\n    }\n\n    public boolean isAdmin(String role) {\n        return role == \"admin\";\n    }\n\n    public void read(String path) {\n        try {\n            FileInputStream f = new FileInputStream(path);\n            f.read();\n        } catch (Exception e) {\n        }\n    }\n}\n",
+      "output_format": "{comments: [{path, line, findings: [{check, model, title, severity, confidence, threshold}]}]}",
+      "example_output": {
+        "path": "src/main/java/com/acme/api/CustomerService.java",
+        "findings": [
+          {
+            "line": 18,
+            "check": "java_sql_injection",
+            "title": "SQL injection",
+            "severity": "high",
+            "confidence": 0.9999
+          },
+          {
+            "line": 23,
+            "check": "java_unsafe_deserialization",
+            "title": "Unsafe deserialization",
+            "severity": "critical",
+            "confidence": 0.9733
+          }
+        ]
+      }
+    },
+    {
+      "id": "code-review/java-web-network",
+      "suite": "code-review",
+      "name": "java-web-network",
+      "task": "Java web and network security review",
+      "architecture": "116M Mamba (24 layers, d_model 768) + Copy-Head, int4 group-64 native weights",
+      "backend": "cr4",
+      "format": "cr4",
+      "size_mb": 63.05,
+      "status": "private",
+      "files": [
+        "java_model14_int4g64.cr4"
+      ],
+      "config": {},
+      "hf": null,
+      "notes": "Live in ModCluster Code Review on modcluster.com; runs on the hosted API with MODCLUSTER_API_KEY. Weights are private. Small-sample evaluation. Returns: java_path_traversal, java_ssrf, java_insecure_tls.",
+      "input_format": "object: {path, content}; the file path picks the language and each changed line is scored.",
+      "example_input": "// src/main/java/com/acme/api/CustomerService.java\npackage com.acme.api;\n\nimport java.io.FileInputStream;\nimport java.io.ObjectInputStream;\nimport java.security.MessageDigest;\nimport java.sql.Connection;\nimport java.sql.ResultSet;\nimport java.sql.Statement;\nimport java.util.Random;\nimport javax.net.ssl.HttpsURLConnection;\n\npublic class CustomerService {\n    private static final String DB_PASSWORD = \"Sup3rS3cretPassw0rd!\";\n    private static int counter = 0;\n\n    public ResultSet find(Connection conn, String name) throws Exception {\n        Statement stmt = conn.createStatement();\n        return stmt.executeQuery(\"SELECT id, email FROM customers WHERE name = '\" + name + \"'\");\n    }\n\n    public Object load(String path) throws Exception {\n        ObjectInputStream in = new ObjectInputStream(new FileInputStream(path));\n        return in.readObject();\n    }\n\n    public void trustAll() {\n        HttpsURLConnection.setDefaultHostnameVerifier((hostname, session) -> true);\n    }\n\n    public byte[] hash(String password) throws Exception {\n        return MessageDigest.getInstance(\"MD5\").digest(password.getBytes());\n    }\n\n    public int token() {\n        return new Random().nextInt(1000000);\n    }\n\n    public boolean isAdmin(String role) {\n        return role == \"admin\";\n    }\n\n    public void read(String path) {\n        try {\n            FileInputStream f = new FileInputStream(path);\n            f.read();\n        } catch (Exception e) {\n        }\n    }\n}\n",
+      "output_format": "{comments: [{path, line, findings: [{check, model, title, severity, confidence, threshold}]}]}",
+      "example_output": {
+        "path": "src/main/java/com/acme/api/CustomerService.java",
+        "findings": [
+          {
+            "line": 26,
+            "check": "java_insecure_tls",
+            "title": "TLS verification disabled",
+            "severity": "critical",
+            "confidence": 0.9999
+          },
+          {
+            "line": 27,
+            "check": "java_insecure_tls",
+            "title": "TLS verification disabled",
+            "severity": "critical",
+            "confidence": 1
           }
         ]
       }
@@ -642,6 +1062,169 @@ export const REGISTRY_DATA: RegistryData = {
       "name": "python-web-crypto"
     },
     {
+      "id": "code-review/rust-async-concurrency",
+      "suite": "code-review",
+      "name": "rust-async-concurrency",
+      "task": "Rust async and concurrency review",
+      "architecture": "116M Mamba (24 layers, d_model 768) + Copy-Head, int4 group-64 native weights",
+      "backend": "cr4",
+      "format": "cr4",
+      "size_mb": 63.05,
+      "status": "private",
+      "files": [
+        "rust_model12_int4g64.cr4"
+      ],
+      "config": {},
+      "hf": null,
+      "notes": "Live in ModCluster Code Review on modcluster.com; runs on the hosted API with MODCLUSTER_API_KEY. Weights are private. Returns: rust_blocking_in_async, rust_mutex_guard_across_await, rust_unsafe_impl_send_sync, rust_unbounded_channel.",
+      "input_format": "object: {path, content}; the file path picks the language and each changed line is scored.",
+      "example_input": "// src/lib.rs\nuse std::sync::mpsc;\n\nconst API_KEY: &str = \"pay_live_9fQ2kLmN8pR4tV7wY9zA3bCdE5\";\n\npub fn first(v: &[u8]) -> u8 {\n    unsafe { *v.get_unchecked(0) }\n}\n\npub fn port(input: &str) -> u16 {\n    input.trim().parse::<u16>().unwrap()\n}\n\npub fn check(supplied: &str, expected: &str) -> bool {\n    supplied == expected\n}\n\npub fn digest(data: &[u8]) -> String {\n    format!(\"{:x}\", md5::compute(data))\n}\n\npub async fn load(path: &str) -> String {\n    std::fs::read_to_string(path).expect(\"read\")\n}\n\npub fn queue() {\n    let (tx, rx) = std::sync::mpsc::channel();\n    tx.send(1u32).ok();\n    drop(rx);\n}\n",
+      "output_format": "{comments: [{path, line, findings: [{check, model, title, severity, confidence, threshold}]}]}",
+      "example_output": {
+        "path": "src/lib.rs",
+        "findings": [
+          {
+            "line": 22,
+            "check": "rust_blocking_in_async",
+            "title": "Blocking call in async code",
+            "severity": "medium",
+            "confidence": 1
+          },
+          {
+            "line": 26,
+            "check": "rust_unbounded_channel",
+            "title": "Unbounded channel",
+            "severity": "low",
+            "confidence": 0.999
+          }
+        ]
+      }
+    },
+    {
+      "id": "code-review/rust-crypto-secrets",
+      "suite": "code-review",
+      "name": "rust-crypto-secrets",
+      "task": "Rust crypto and secrets misuse review",
+      "architecture": "116M Mamba (24 layers, d_model 768) + Copy-Head, int4 group-64 native weights",
+      "backend": "cr4",
+      "format": "cr4",
+      "size_mb": 63.05,
+      "status": "private",
+      "files": [
+        "rust_model11_int4g64.cr4"
+      ],
+      "config": {},
+      "hf": null,
+      "notes": "Live in ModCluster Code Review on modcluster.com; runs on the hosted API with MODCLUSTER_API_KEY. Weights are private. Returns: rust_nonce_reuse, rust_non_const_time_compare, rust_hardcoded_key, rust_deprecated_crypto.",
+      "input_format": "object: {path, content}; the file path picks the language and each changed line is scored.",
+      "example_input": "// src/lib.rs\nuse std::sync::mpsc;\n\nconst API_KEY: &str = \"pay_live_9fQ2kLmN8pR4tV7wY9zA3bCdE5\";\n\npub fn first(v: &[u8]) -> u8 {\n    unsafe { *v.get_unchecked(0) }\n}\n\npub fn port(input: &str) -> u16 {\n    input.trim().parse::<u16>().unwrap()\n}\n\npub fn check(supplied: &str, expected: &str) -> bool {\n    supplied == expected\n}\n\npub fn digest(data: &[u8]) -> String {\n    format!(\"{:x}\", md5::compute(data))\n}\n\npub async fn load(path: &str) -> String {\n    std::fs::read_to_string(path).expect(\"read\")\n}\n\npub fn queue() {\n    let (tx, rx) = std::sync::mpsc::channel();\n    tx.send(1u32).ok();\n    drop(rx);\n}\n",
+      "output_format": "{comments: [{path, line, findings: [{check, model, title, severity, confidence, threshold}]}]}",
+      "example_output": {
+        "path": "src/lib.rs",
+        "findings": [
+          {
+            "line": 3,
+            "check": "rust_hardcoded_key",
+            "title": "Hardcoded key or secret",
+            "severity": "critical",
+            "confidence": 0.9985
+          },
+          {
+            "line": 14,
+            "check": "rust_non_const_time_compare",
+            "title": "Timing-unsafe secret comparison",
+            "severity": "high",
+            "confidence": 0.826
+          },
+          {
+            "line": 18,
+            "check": "rust_deprecated_crypto",
+            "title": "Weak cryptography",
+            "severity": "medium",
+            "confidence": 0.9999
+          }
+        ]
+      }
+    },
+    {
+      "id": "code-review/rust-panic-errors",
+      "suite": "code-review",
+      "name": "rust-panic-errors",
+      "task": "Rust panic and error-handling review",
+      "architecture": "116M Mamba (24 layers, d_model 768) + Copy-Head, int4 group-64 native weights",
+      "backend": "cr4",
+      "format": "cr4",
+      "size_mb": 63.05,
+      "status": "private",
+      "files": [
+        "rust_model10_int4g64.cr4"
+      ],
+      "config": {},
+      "hf": null,
+      "notes": "Live in ModCluster Code Review on modcluster.com; runs on the hosted API with MODCLUSTER_API_KEY. Weights are private. Returns: rust_unwrap_on_input, rust_integer_overflow, rust_slice_index_panic, rust_ignored_result.",
+      "input_format": "object: {path, content}; the file path picks the language and each changed line is scored.",
+      "example_input": "// src/lib.rs\nuse std::sync::mpsc;\n\nconst API_KEY: &str = \"pay_live_9fQ2kLmN8pR4tV7wY9zA3bCdE5\";\n\npub fn first(v: &[u8]) -> u8 {\n    unsafe { *v.get_unchecked(0) }\n}\n\npub fn port(input: &str) -> u16 {\n    input.trim().parse::<u16>().unwrap()\n}\n\npub fn check(supplied: &str, expected: &str) -> bool {\n    supplied == expected\n}\n\npub fn digest(data: &[u8]) -> String {\n    format!(\"{:x}\", md5::compute(data))\n}\n\npub async fn load(path: &str) -> String {\n    std::fs::read_to_string(path).expect(\"read\")\n}\n\npub fn queue() {\n    let (tx, rx) = std::sync::mpsc::channel();\n    tx.send(1u32).ok();\n    drop(rx);\n}\n",
+      "output_format": "{comments: [{path, line, findings: [{check, model, title, severity, confidence, threshold}]}]}",
+      "example_output": {
+        "path": "src/lib.rs",
+        "findings": [
+          {
+            "line": 10,
+            "check": "rust_unwrap_on_input",
+            "title": "Panic on untrusted input",
+            "severity": "medium",
+            "confidence": 1
+          },
+          {
+            "line": 22,
+            "check": "rust_unwrap_on_input",
+            "title": "Panic on untrusted input",
+            "severity": "medium",
+            "confidence": 0.9999
+          },
+          {
+            "line": 27,
+            "check": "rust_ignored_result",
+            "title": "Ignored Result",
+            "severity": "low",
+            "confidence": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "code-review/rust-unsafe-memory",
+      "suite": "code-review",
+      "name": "rust-unsafe-memory",
+      "task": "Rust unsafe block and memory safety review",
+      "architecture": "116M Mamba (24 layers, d_model 768) + Copy-Head, int4 group-64 native weights",
+      "backend": "cr4",
+      "format": "cr4",
+      "size_mb": 63.05,
+      "status": "private",
+      "files": [
+        "rust_model09_int4g64.cr4"
+      ],
+      "config": {},
+      "hf": null,
+      "notes": "Live in ModCluster Code Review on modcluster.com; runs on the hosted API with MODCLUSTER_API_KEY. Weights are private. Returns: rust_unsafe_raw_pointer, rust_transmute_misuse, rust_get_unchecked, rust_ffi_lifetime.",
+      "input_format": "object: {path, content}; the file path picks the language and each changed line is scored.",
+      "example_input": "// src/lib.rs\nuse std::sync::mpsc;\n\nconst API_KEY: &str = \"pay_live_9fQ2kLmN8pR4tV7wY9zA3bCdE5\";\n\npub fn first(v: &[u8]) -> u8 {\n    unsafe { *v.get_unchecked(0) }\n}\n\npub fn port(input: &str) -> u16 {\n    input.trim().parse::<u16>().unwrap()\n}\n\npub fn check(supplied: &str, expected: &str) -> bool {\n    supplied == expected\n}\n\npub fn digest(data: &[u8]) -> String {\n    format!(\"{:x}\", md5::compute(data))\n}\n\npub async fn load(path: &str) -> String {\n    std::fs::read_to_string(path).expect(\"read\")\n}\n\npub fn queue() {\n    let (tx, rx) = std::sync::mpsc::channel();\n    tx.send(1u32).ok();\n    drop(rx);\n}\n",
+      "output_format": "{comments: [{path, line, findings: [{check, model, title, severity, confidence, threshold}]}]}",
+      "example_output": {
+        "path": "src/lib.rs",
+        "findings": [
+          {
+            "line": 6,
+            "check": "rust_get_unchecked",
+            "title": "Unchecked indexing",
+            "severity": "high",
+            "confidence": 1
+          }
+        ]
+      }
+    },
+    {
       "task": "Subject line, Personalised first-touch email, Two follow-ups",
       "backend": "custom",
       "format": "GGUF Q4_0 (served by llama.cpp)",
@@ -775,6 +1358,43 @@ export const REGISTRY_DATA: RegistryData = {
       "example_output": null
     },
     {
+      "id": "content/english-chat-116m",
+      "suite": "content",
+      "name": "english-chat-116m",
+      "task": "Experimental English chat (multi-turn)",
+      "architecture": "116M hybrid: 22 Mamba layers + 3 attention layers, fp16",
+      "backend": "custom",
+      "format": "fp16 npz (hosted)",
+      "size_mb": 230.52,
+      "status": "private",
+      "files": [],
+      "config": {},
+      "hf": null,
+      "notes": "Experimental. Live in the modcluster.com Content Generation Suite; runs on the hosted API with MODCLUSTER_API_KEY. Weights are private. LAMBADA 20.57%, multi-turn recall 55%. Facts can be wrong.",
+      "input_format": "string message, or JSON {messages: [{role, content}], max_tokens <= 200, temperature, seed}",
+      "example_input": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "Hi! Can you give me three tips for staying focused while working from home?"
+          }
+        ],
+        "max_tokens": 160,
+        "temperature": 0.7,
+        "seed": 0
+      },
+      "output_format": "JSON, see example_output",
+      "example_output": {
+        "model": "content/english-chat-116m",
+        "reply": "1. Set clear goals and set specific goals to get you noticed. \nSet specific goals for yourself and keep them short-range when you are at work or during your day.\n\n2. Start with small, manageable steps.\n\nYou should start with small, manageable steps in the first place. \nIt can be tough to focus on each step after a certain period if they are not important. \n3. Find your time and budget accordingly. \nGive yourself multiple reasons for why you want to spend more time outside work.\n4. Set a schedule based on how much you have missed, and set realistic goals for yourself. \nKeep track of how far you have missed so you can stay focused.",
+        "prompt_tokens": 20,
+        "gen_tokens": 147,
+        "latency_s": 5.344,
+        "tok_per_s": 27.5,
+        "note": "Experimental: a 116M pilot trained on 250M tokens. It chats in fluent English but often invents facts and forgets earlier turns."
+      }
+    },
+    {
       "task": "X thread, LinkedIn post",
       "backend": "custom",
       "format": "GGUF Q4_0 (served by llama.cpp)",
@@ -820,6 +1440,150 @@ export const REGISTRY_DATA: RegistryData = {
       "id": "content/social-thread-writer",
       "suite": "content",
       "name": "social-thread-writer"
+    },
+    {
+      "id": "content/summarizer",
+      "suite": "content",
+      "name": "summarizer",
+      "task": "One-sentence TL;DR, 3 to 5 executive bullets, Key takeaways",
+      "architecture": "RWKV-7 (191M params), QAT matched to llama.cpp Q4_0",
+      "backend": "custom",
+      "format": "GGUF Q4_0 (served by llama.cpp)",
+      "size_mb": 119.57,
+      "status": "private",
+      "files": [],
+      "config": {},
+      "hf": null,
+      "notes": "Live in the modcluster.com Content Generation Suite; runs on the hosted API with MODCLUSTER_API_KEY. Weights are private.",
+      "input_format": "JSON: {model, input: {source_type: article | document | transcript, source}}",
+      "example_input": {
+        "model": "content-summarizer",
+        "input": {
+          "source_type": "article",
+          "source": "The city council voted 7 to 2 on Tuesday to convert the downtown parking garage on Elm Street into 120 units of affordable housing. Construction is expected to start in March and take about 18 months. The project will cost $42 million, with $30 million coming from a state housing grant and the rest from a municipal bond approved by voters last year. Local businesses raised concerns about losing 400 parking spaces, so the council also approved a shuttle service from the stadium lot that will run every 10 minutes during business hours. Mayor Lena Ortiz said the project is the largest affordable housing investment in the city's history. Two council members voted against it, citing the cost of the shuttle, which is estimated at $1.2 million per year."
+        }
+      },
+      "output_format": "JSON, see example_output",
+      "example_output": {
+        "output": {
+          "tldr": "Elm Street's downtown parking garage was converted into 120 units of affordable housing by a city council on Tuesday.",
+          "bullets": [
+            "The project will cost $42 million, with $30 million coming from a state housing grant.",
+            "Local businesses raised concerns over losing 400 parking spaces.",
+            "A shuttle service from a stadium lot will run every 10 minutes during the construction."
+          ],
+          "takeaways": [
+            "The project aims to address parking space scarcity.",
+            "It highlights the city's commitment to affordable housing despite local opposition.",
+            "The council's decision underscores the financial feasibility of such projects."
+          ]
+        },
+        "rubric": {
+          "pass": true,
+          "errors": []
+        },
+        "usage": {
+          "prompt_tokens": 169,
+          "gen_tokens": 124,
+          "latency_s": 1.083,
+          "decode_tok_per_s": 166.7,
+          "finished": true
+        }
+      }
+    },
+    {
+      "id": "content/text-generator",
+      "suite": "content",
+      "name": "text-generator",
+      "task": "Blog intro and outline, Product description, Plain-English explanation, Tone and clarity rewrite",
+      "architecture": "RWKV-7 (191M params), QAT matched to llama.cpp Q4_0",
+      "backend": "custom",
+      "format": "GGUF Q4_0 (served by llama.cpp)",
+      "size_mb": 119.57,
+      "status": "private",
+      "files": [],
+      "config": {},
+      "hf": null,
+      "notes": "Live in the modcluster.com Content Generation Suite; runs on the hosted API with MODCLUSTER_API_KEY. Weights are private.",
+      "input_format": "JSON: {model, input: {mode: blog | product_description | explain | rewrite, ...fields}}",
+      "example_input": {
+        "model": "content-text-generator",
+        "input": {
+          "mode": "product_description",
+          "product": "TrailLite 2 hiking backpack",
+          "brand": "Northpeak",
+          "tone": "friendly",
+          "specs": [
+            "28 litre capacity",
+            "weighs 780 g",
+            "water-resistant recycled nylon",
+            "padded laptop sleeve fits 15 inch laptops",
+            "lifetime repair warranty"
+          ]
+        }
+      },
+      "output_format": "JSON, see example_output",
+      "example_output": {
+        "output": {
+          "headline": "Pack Your Gear in Style",
+          "description": "Stay organized and protected with Northpeak's TrailLite 2 backpack. Its 28-litre capacity and 780g weight ensure ample space for your essentials. The water-resistant recycled nylon and padded laptop sleeve keep your laptop and backpack safe. Fits 15-inch laptops and a 2-inch backpack.",
+          "highlights": [
+            "28-litre capacity",
+            "780g weight",
+            "Water-resistant recycled nylon"
+          ]
+        },
+        "rubric": {
+          "pass": true,
+          "errors": []
+        },
+        "usage": {
+          "prompt_tokens": 68,
+          "gen_tokens": 96,
+          "latency_s": 0.692,
+          "decode_tok_per_s": 172.3,
+          "finished": true
+        }
+      }
+    },
+    {
+      "id": "content/translator",
+      "suite": "content",
+      "name": "translator",
+      "task": "English to Spanish, French, German, Portuguese, Spanish, French, German, Portuguese to English",
+      "architecture": "RWKV-7 (0.4B base), QAT matched to llama.cpp Q4_0",
+      "backend": "custom",
+      "format": "GGUF Q4_0 (served by llama.cpp)",
+      "size_mb": 283.39,
+      "status": "private",
+      "files": [],
+      "config": {},
+      "hf": null,
+      "notes": "Live in the modcluster.com Content Generation Suite; runs on the hosted API with MODCLUSTER_API_KEY. Weights are private.",
+      "input_format": "JSON: {model, input: {from, to, text}} where one side is en and the other es, fr, de or pt",
+      "example_input": {
+        "model": "content-translator",
+        "input": {
+          "from": "en",
+          "to": "es",
+          "text": "Thank you for your order. Your package will arrive within three business days. If you have any questions, reply to this email and our team will help you."
+        }
+      },
+      "output_format": "JSON, see example_output",
+      "example_output": {
+        "output": "Gracias por su pedido. Su paquete llegará dentro de tres días laborales. Si tiene alguna pregunta, reply to this email y nuestro equipo te ayudará.",
+        "rubric": {
+          "pass": null,
+          "errors": []
+        },
+        "usage": {
+          "prompt_tokens": 60,
+          "gen_tokens": 41,
+          "latency_s": 0.879,
+          "decode_tok_per_s": 70.9,
+          "finished": true
+        }
+      }
     },
     {
       "task": "Hook titles, SEO description, Chapters with real timestamps, Tags, Shorts hooks",
@@ -1618,83 +2382,465 @@ export const REGISTRY_DATA: RegistryData = {
       }
     },
     {
-      "task": "Next.js App Router planning",
-      "architecture": "compact record and field planner (0.6 MB)",
-      "backend": "cr4",
-      "format": "cr4g",
-      "size_mb": 0.6,
-      "status": "private",
-      "files": [],
-      "config": {},
-      "hf": null,
-      "notes": "Trained; used by the modcluster.com Next.js App Builder playground. Weights are private and not yet published.",
-      "input_format": "text: a feature request or file context.",
-      "example_input": null,
-      "output_format": "planned: {files: [{path, content}]}",
-      "example_output": null,
-      "id": "nextjs/app-router",
+      "id": "nextjs/api-builder",
       "suite": "nextjs",
-      "name": "app-router"
-    },
-    {
-      "task": "Next.js route handler and server code generation",
-      "architecture": "116M Mamba (24 layers, d_model 768) + Copy-Head, int4 group-64 native weights",
-      "backend": "cr4",
-      "format": "cr4g",
+      "name": "api-builder",
+      "task": "API routes and server logic",
+      "architecture": "116M Mamba (24 layers, d_model 768) + identifier Copy-Head, QAT int4 group-64 native weights",
+      "backend": "custom",
+      "format": "cr4 int4 (runs inside the App Builder)",
       "size_mb": 63.4,
       "status": "private",
       "files": [],
       "config": {},
       "hf": null,
-      "notes": "Trained 116M Mamba + Copy-Head int4 specialist; used by the modcluster.com Next.js App Builder. Weights are private and not yet published.",
-      "input_format": "text: a feature request or file context.",
-      "example_input": null,
-      "output_format": "planned: {files: [{path, content}]}",
-      "example_output": null,
-      "id": "nextjs/backend-builder",
+      "notes": "One of the 9 specialist AI models in the modcluster.com Next.js App Builder. Weights are private. Hosted playground: request access (coming soon). Next.js App Builder end-to-end eval: 18/18 held-out app prompts built and passed live checks, all on the first try. Each build validates the Prisma schema, generates the client, pushes the database, seeds, type-checks and runs next build (about 3 to 19 minutes per app, median about 7, on shared CPU).",
+      "input_format": "Plain-English app request (the App Builder runs the nine specialists in order)",
+      "example_input": "Build a gym membership manager",
+      "output_format": "JSON build report, see example_output",
+      "example_output": {
+        "entities": [
+          "Gym",
+          "Member"
+        ],
+        "auth": true,
+        "files_written": 30,
+        "build": [
+          {
+            "step": "prisma_validate",
+            "ok": true
+          },
+          {
+            "step": "prisma_generate",
+            "ok": true
+          },
+          {
+            "step": "db_push",
+            "ok": true
+          },
+          {
+            "step": "seed",
+            "ok": true
+          },
+          {
+            "step": "tsc",
+            "ok": true
+          },
+          {
+            "step": "next_build",
+            "ok": true
+          }
+        ],
+        "first_try": true,
+        "live_checks": "38/38 passed",
+        "minutes": 6.7
+      }
+    },
+    {
+      "id": "nextjs/auth-builder",
       "suite": "nextjs",
-      "name": "backend-builder"
+      "name": "auth-builder",
+      "task": "Login, sign up, sessions, roles and protected routes",
+      "architecture": "116M Mamba (24 layers, d_model 768) + identifier Copy-Head, QAT int4 group-64 native weights",
+      "backend": "custom",
+      "format": "cr4 int4 (runs inside the App Builder)",
+      "size_mb": 63.4,
+      "status": "private",
+      "files": [],
+      "config": {},
+      "hf": null,
+      "notes": "One of the 9 specialist AI models in the modcluster.com Next.js App Builder. Weights are private. Hosted playground: request access (coming soon). Next.js App Builder end-to-end eval: 18/18 held-out app prompts built and passed live checks, all on the first try. Each build validates the Prisma schema, generates the client, pushes the database, seeds, type-checks and runs next build (about 3 to 19 minutes per app, median about 7, on shared CPU).",
+      "input_format": "Plain-English app request (the App Builder runs the nine specialists in order)",
+      "example_input": "Build a gym membership manager",
+      "output_format": "JSON build report, see example_output",
+      "example_output": {
+        "entities": [
+          "Gym",
+          "Member"
+        ],
+        "auth": true,
+        "files_written": 30,
+        "build": [
+          {
+            "step": "prisma_validate",
+            "ok": true
+          },
+          {
+            "step": "prisma_generate",
+            "ok": true
+          },
+          {
+            "step": "db_push",
+            "ok": true
+          },
+          {
+            "step": "seed",
+            "ok": true
+          },
+          {
+            "step": "tsc",
+            "ok": true
+          },
+          {
+            "step": "next_build",
+            "ok": true
+          }
+        ],
+        "first_try": true,
+        "live_checks": "38/38 passed",
+        "minutes": 6.7
+      }
     },
     {
       "id": "nextjs/build-fixer",
       "suite": "nextjs",
       "name": "build-fixer",
-      "task": "Next.js build error repair",
-      "architecture": "116M Mamba (24 layers, d_model 768) + Copy-Head, int4 group-64 native weights",
-      "backend": "cr4",
-      "format": "cr4g",
+      "task": "Real compiler or Prisma error to a patched file window",
+      "architecture": "116M Mamba (24 layers, d_model 768) + identifier Copy-Head, QAT int4 group-64 native weights",
+      "backend": "custom",
+      "format": "cr4 int4 (runs inside the App Builder)",
       "size_mb": 63.4,
       "status": "private",
       "files": [],
       "config": {},
       "hf": null,
-      "notes": "Trained 116M Mamba + Copy-Head int4 specialist; used by the modcluster.com Next.js App Builder. Weights are private and not yet published.",
-      "input_format": "object: {error: build log excerpt, file: source file text}",
-      "example_input": {
-        "error": "Type error: Property 'name' does not exist on type 'User'.",
-        "file": "export default function Page({ user }: { user: User }) { return <h1>{user.name}</h1> }"
-      },
-      "output_format": "planned: {patch: unified diff}",
-      "example_output": null
+      "notes": "One of the 9 specialist AI models in the modcluster.com Next.js App Builder. Weights are private. Hosted playground: request access (coming soon). Next.js App Builder end-to-end eval: 18/18 held-out app prompts built and passed live checks, all on the first try. Each build validates the Prisma schema, generates the client, pushes the database, seeds, type-checks and runs next build (about 3 to 19 minutes per app, median about 7, on shared CPU).",
+      "input_format": "Plain-English app request (the App Builder runs the nine specialists in order)",
+      "example_input": "Build a gym membership manager",
+      "output_format": "JSON build report, see example_output",
+      "example_output": {
+        "entities": [
+          "Gym",
+          "Member"
+        ],
+        "auth": true,
+        "files_written": 30,
+        "build": [
+          {
+            "step": "prisma_validate",
+            "ok": true
+          },
+          {
+            "step": "prisma_generate",
+            "ok": true
+          },
+          {
+            "step": "db_push",
+            "ok": true
+          },
+          {
+            "step": "seed",
+            "ok": true
+          },
+          {
+            "step": "tsc",
+            "ok": true
+          },
+          {
+            "step": "next_build",
+            "ok": true
+          }
+        ],
+        "first_try": true,
+        "live_checks": "38/38 passed",
+        "minutes": 6.7
+      }
     },
     {
-      "task": "Next.js page and component generation",
-      "architecture": "116M Mamba (24 layers, d_model 768) + Copy-Head, int4 group-64 native weights",
-      "backend": "cr4",
-      "format": "cr4g",
+      "id": "nextjs/data-builder",
+      "suite": "nextjs",
+      "name": "data-builder",
+      "task": "Prisma schema, relations, types and validators",
+      "architecture": "116M Mamba (24 layers, d_model 768) + identifier Copy-Head, QAT int4 group-64 native weights",
+      "backend": "custom",
+      "format": "cr4 int4 (runs inside the App Builder)",
       "size_mb": 63.4,
       "status": "private",
       "files": [],
       "config": {},
       "hf": null,
-      "notes": "Trained 116M Mamba + Copy-Head int4 specialist; used by the modcluster.com Next.js App Builder. Weights are private and not yet published.",
-      "input_format": "text: a feature request or file context.",
-      "example_input": null,
-      "output_format": "planned: {files: [{path, content}]}",
-      "example_output": null,
-      "id": "nextjs/frontend-builder",
+      "notes": "One of the 9 specialist AI models in the modcluster.com Next.js App Builder. Weights are private. Hosted playground: request access (coming soon). Next.js App Builder end-to-end eval: 18/18 held-out app prompts built and passed live checks, all on the first try. Each build validates the Prisma schema, generates the client, pushes the database, seeds, type-checks and runs next build (about 3 to 19 minutes per app, median about 7, on shared CPU).",
+      "input_format": "Plain-English app request (the App Builder runs the nine specialists in order)",
+      "example_input": "Build a gym membership manager",
+      "output_format": "JSON build report, see example_output",
+      "example_output": {
+        "entities": [
+          "Gym",
+          "Member"
+        ],
+        "auth": true,
+        "files_written": 30,
+        "build": [
+          {
+            "step": "prisma_validate",
+            "ok": true
+          },
+          {
+            "step": "prisma_generate",
+            "ok": true
+          },
+          {
+            "step": "db_push",
+            "ok": true
+          },
+          {
+            "step": "seed",
+            "ok": true
+          },
+          {
+            "step": "tsc",
+            "ok": true
+          },
+          {
+            "step": "next_build",
+            "ok": true
+          }
+        ],
+        "first_try": true,
+        "live_checks": "38/38 passed",
+        "minutes": 6.7
+      }
+    },
+    {
+      "id": "nextjs/diff-patcher",
       "suite": "nextjs",
-      "name": "frontend-builder"
+      "name": "diff-patcher",
+      "task": "Follow-up instruction to small code changes on a built app",
+      "architecture": "116M Mamba (24 layers, d_model 768) + identifier Copy-Head, QAT int4 group-64 native weights",
+      "backend": "custom",
+      "format": "cr4 int4 (runs inside the App Builder)",
+      "size_mb": 63.4,
+      "status": "private",
+      "files": [],
+      "config": {},
+      "hf": null,
+      "notes": "One of the 9 specialist AI models in the modcluster.com Next.js App Builder. Weights are private. Hosted playground: request access (coming soon). Next.js App Builder end-to-end eval: 18/18 held-out app prompts built and passed live checks, all on the first try. Each build validates the Prisma schema, generates the client, pushes the database, seeds, type-checks and runs next build (about 3 to 19 minutes per app, median about 7, on shared CPU).",
+      "input_format": "Plain-English app request (the App Builder runs the nine specialists in order)",
+      "example_input": "Build a gym membership manager",
+      "output_format": "JSON build report, see example_output",
+      "example_output": {
+        "entities": [
+          "Gym",
+          "Member"
+        ],
+        "auth": true,
+        "files_written": 30,
+        "build": [
+          {
+            "step": "prisma_validate",
+            "ok": true
+          },
+          {
+            "step": "prisma_generate",
+            "ok": true
+          },
+          {
+            "step": "db_push",
+            "ok": true
+          },
+          {
+            "step": "seed",
+            "ok": true
+          },
+          {
+            "step": "tsc",
+            "ok": true
+          },
+          {
+            "step": "next_build",
+            "ok": true
+          }
+        ],
+        "first_try": true,
+        "live_checks": "38/38 passed",
+        "minutes": 6.7
+      }
+    },
+    {
+      "id": "nextjs/pages-builder",
+      "suite": "nextjs",
+      "name": "pages-builder",
+      "task": "Layout, dashboard, list and detail pages",
+      "architecture": "116M Mamba (24 layers, d_model 768) + identifier Copy-Head, QAT int4 group-64 native weights",
+      "backend": "custom",
+      "format": "cr4 int4 (runs inside the App Builder)",
+      "size_mb": 63.4,
+      "status": "private",
+      "files": [],
+      "config": {},
+      "hf": null,
+      "notes": "One of the 9 specialist AI models in the modcluster.com Next.js App Builder. Weights are private. Hosted playground: request access (coming soon). Next.js App Builder end-to-end eval: 18/18 held-out app prompts built and passed live checks, all on the first try. Each build validates the Prisma schema, generates the client, pushes the database, seeds, type-checks and runs next build (about 3 to 19 minutes per app, median about 7, on shared CPU).",
+      "input_format": "Plain-English app request (the App Builder runs the nine specialists in order)",
+      "example_input": "Build a gym membership manager",
+      "output_format": "JSON build report, see example_output",
+      "example_output": {
+        "entities": [
+          "Gym",
+          "Member"
+        ],
+        "auth": true,
+        "files_written": 30,
+        "build": [
+          {
+            "step": "prisma_validate",
+            "ok": true
+          },
+          {
+            "step": "prisma_generate",
+            "ok": true
+          },
+          {
+            "step": "db_push",
+            "ok": true
+          },
+          {
+            "step": "seed",
+            "ok": true
+          },
+          {
+            "step": "tsc",
+            "ok": true
+          },
+          {
+            "step": "next_build",
+            "ok": true
+          }
+        ],
+        "first_try": true,
+        "live_checks": "38/38 passed",
+        "minutes": 6.7
+      }
+    },
+    {
+      "id": "nextjs/spec-extractor",
+      "suite": "nextjs",
+      "name": "spec-extractor",
+      "task": "Detailed app request to an exact app plan",
+      "architecture": "116M Mamba (24 layers, d_model 768) + identifier Copy-Head, QAT int4 group-64 native weights",
+      "backend": "custom",
+      "format": "cr4 int4 (runs inside the App Builder)",
+      "size_mb": 63.4,
+      "status": "private",
+      "files": [],
+      "config": {},
+      "hf": null,
+      "notes": "One of the 9 specialist AI models in the modcluster.com Next.js App Builder. Weights are private. Hosted playground: request access (coming soon). Next.js App Builder end-to-end eval: 18/18 held-out app prompts built and passed live checks, all on the first try. Each build validates the Prisma schema, generates the client, pushes the database, seeds, type-checks and runs next build (about 3 to 19 minutes per app, median about 7, on shared CPU).",
+      "input_format": "Plain-English app request (the App Builder runs the nine specialists in order)",
+      "example_input": "Build a gym membership manager",
+      "output_format": "JSON build report, see example_output",
+      "example_output": {
+        "entities": [
+          "Gym",
+          "Member"
+        ],
+        "auth": true,
+        "files_written": 30,
+        "build": [
+          {
+            "step": "prisma_validate",
+            "ok": true
+          },
+          {
+            "step": "prisma_generate",
+            "ok": true
+          },
+          {
+            "step": "db_push",
+            "ok": true
+          },
+          {
+            "step": "seed",
+            "ok": true
+          },
+          {
+            "step": "tsc",
+            "ok": true
+          },
+          {
+            "step": "next_build",
+            "ok": true
+          }
+        ],
+        "first_try": true,
+        "live_checks": "38/38 passed",
+        "minutes": 6.7
+      }
+    },
+    {
+      "id": "nextjs/spec-planner",
+      "suite": "nextjs",
+      "name": "spec-planner",
+      "task": "Short app request to a full app plan (records, fields, types)",
+      "architecture": "116M Mamba (24 layers, d_model 768) + identifier Copy-Head, QAT int4 group-64 native weights",
+      "backend": "custom",
+      "format": "cr4 int4 (runs inside the App Builder)",
+      "size_mb": 63.4,
+      "status": "private",
+      "files": [],
+      "config": {},
+      "hf": null,
+      "notes": "One of the 9 specialist AI models in the modcluster.com Next.js App Builder. Weights are private. Hosted playground: request access (coming soon). Next.js App Builder end-to-end eval: 18/18 held-out app prompts built and passed live checks, all on the first try. Each build validates the Prisma schema, generates the client, pushes the database, seeds, type-checks and runs next build (about 3 to 19 minutes per app, median about 7, on shared CPU).",
+      "input_format": "Plain-English app request (the App Builder runs the nine specialists in order)",
+      "example_input": "Build a todo app for me",
+      "output_format": "App plan in the builder spec format",
+      "example_output": {
+        "plan": "title: todo reminder\nauth: no\nentity: task\n- title: string\n- description: text optional\n- priority: enum high, medium, low\n- reminder: boolean\n- repeat: enum daily, weekly, monthly, yearly\n- estimated time: float optional\n- actual time: float optional\nentity: reminder\n- time: date\n- message: text\n- sent: boolean\n"
+      }
+    },
+    {
+      "id": "nextjs/ui-builder",
+      "suite": "nextjs",
+      "name": "ui-builder",
+      "task": "Data tables and create and edit forms",
+      "architecture": "116M Mamba (24 layers, d_model 768) + identifier Copy-Head, QAT int4 group-64 native weights",
+      "backend": "custom",
+      "format": "cr4 int4 (runs inside the App Builder)",
+      "size_mb": 63.4,
+      "status": "private",
+      "files": [],
+      "config": {},
+      "hf": null,
+      "notes": "One of the 9 specialist AI models in the modcluster.com Next.js App Builder. Weights are private. Hosted playground: request access (coming soon). Next.js App Builder end-to-end eval: 18/18 held-out app prompts built and passed live checks, all on the first try. Each build validates the Prisma schema, generates the client, pushes the database, seeds, type-checks and runs next build (about 3 to 19 minutes per app, median about 7, on shared CPU).",
+      "input_format": "Plain-English app request (the App Builder runs the nine specialists in order)",
+      "example_input": "Build a gym membership manager",
+      "output_format": "JSON build report, see example_output",
+      "example_output": {
+        "entities": [
+          "Gym",
+          "Member"
+        ],
+        "auth": true,
+        "files_written": 30,
+        "build": [
+          {
+            "step": "prisma_validate",
+            "ok": true
+          },
+          {
+            "step": "prisma_generate",
+            "ok": true
+          },
+          {
+            "step": "db_push",
+            "ok": true
+          },
+          {
+            "step": "seed",
+            "ok": true
+          },
+          {
+            "step": "tsc",
+            "ok": true
+          },
+          {
+            "step": "next_build",
+            "ok": true
+          }
+        ],
+        "first_try": true,
+        "live_checks": "38/38 passed",
+        "minutes": 6.7
+      }
     },
     {
       "id": "privacy/dlp-classifier",
@@ -2508,6 +3654,165 @@ export const REGISTRY_DATA: RegistryData = {
           "pii_output_ms": 6.7,
           "total_ms": 1788.6
         }
+      }
+    },
+    {
+      "id": "video/bg-matting",
+      "suite": "video",
+      "name": "bg-matting",
+      "task": "Alpha matte per frame, Foreground cutout, Background replacement",
+      "architecture": "MobileNetV3-Large encoder (ImageNet init) with a U-Net decoder and full-resolution refine, 3.35M params, int8 ONNX",
+      "backend": "custom",
+      "format": "int8 ONNX",
+      "size_mb": 5.37,
+      "status": "private",
+      "files": [],
+      "config": {},
+      "hf": null,
+      "notes": "Live in the modcluster.com Video Suite; runs on the hosted API with MODCLUSTER_API_KEY. Weights are private.",
+      "input_format": "JSON: {sample} or {image_base64} (JPEG or PNG, up to 2048 px)",
+      "example_input": {
+        "sample": "portrait_1"
+      },
+      "output_format": "JSON, see example_output",
+      "example_output": {
+        "input_size": [
+          384,
+          512
+        ],
+        "foreground_fraction": 0.4705,
+        "soft_edge_fraction": 0.0358,
+        "timing": {
+          "compute_ms": 138.1
+        },
+        "image_jpeg_base64": "<base64, rendered in the playground>",
+        "note": "Left: input. Right: the predicted alpha matte composited on a green background."
+      }
+    },
+    {
+      "id": "video/scene-cut-detector",
+      "suite": "video",
+      "name": "scene-cut-detector",
+      "task": "Hard cuts, Gradual transitions (fades, dissolves, wipes), Per-frame boundary probability",
+      "architecture": "Per-frame tiny CNN (48x27) plus colour-layout and neighbour-similarity features into a dilated TCN, 1.18M params, int8 ONNX",
+      "backend": "custom",
+      "format": "int8 ONNX",
+      "size_mb": 1.35,
+      "status": "private",
+      "files": [],
+      "config": {},
+      "hf": null,
+      "notes": "Live in the modcluster.com Video Suite; runs on the hosted API with MODCLUSTER_API_KEY. Weights are private.",
+      "input_format": "JSON: {sample} for a bundled held-out clip, or {frames_b64} with uint8 RGB frames at 48x27 and {fps}. The SDK runtime decodes a video file for you.",
+      "example_input": {
+        "sample": "hard_cut",
+        "fps": 25
+      },
+      "output_format": "JSON, see example_output",
+      "example_output": {
+        "frames": 61,
+        "fps": 25,
+        "centre_frame": {
+          "index": 30,
+          "probs": {
+            "none": 0.0156,
+            "hard_cut": 0.9682,
+            "gradual": 0.0162
+          },
+          "label": "hard_cut"
+        },
+        "timing": {
+          "compute_ms": 254.7,
+          "frames_per_s": 240
+        },
+        "ground_truth_centre_label": "hard_cut",
+        "source": "held-out test clip (it-just-works/shot-boundary-detection test split)"
+      }
+    },
+    {
+      "id": "video/silence-trimmer",
+      "suite": "video",
+      "name": "silence-trimmer",
+      "task": "Dead-air spans to cut (start, end), Speech activity per 10 ms frame, Seconds removable",
+      "architecture": "Log-mel (64 bands) into a 12-block dilated TCN (1D CNN, about 2.5 s receptive field), 0.82M params, int8 ONNX",
+      "backend": "custom",
+      "format": "int8 ONNX",
+      "size_mb": 0.99,
+      "status": "private",
+      "files": [],
+      "config": {},
+      "hf": null,
+      "notes": "Live in the modcluster.com Video Suite; runs on the hosted API with MODCLUSTER_API_KEY. Weights are private.",
+      "input_format": "JSON: {sample} or {audio_base64} (WAV or FLAC), optional {min_pause_s}",
+      "example_input": {
+        "sample": "test_track_1",
+        "min_pause_s": 0.5
+      },
+      "output_format": "JSON, see example_output",
+      "example_output": {
+        "audio_seconds": 12,
+        "dead_air_spans": [
+          {
+            "start_s": 0,
+            "end_s": 0.68
+          },
+          {
+            "start_s": 3.05,
+            "end_s": 4.15
+          },
+          {
+            "start_s": 6.6,
+            "end_s": 10.36
+          }
+        ],
+        "removable_seconds": 5.54,
+        "kept_seconds": 6.46,
+        "timing": {
+          "compute_ms": 102.6,
+          "x_realtime": 117
+        },
+        "frame_accuracy_vs_labels": 1,
+        "source": "held-out synthetic test track (LibriSpeech test speakers + MUSAN test noise)"
+      }
+    },
+    {
+      "id": "video/smart-vertical-crop",
+      "suite": "video",
+      "name": "smart-vertical-crop",
+      "task": "9:16 crop window per frame, Subject position and confidence, Centre-crop fallback when nobody is found",
+      "architecture": "MobileNetV3-Large (ImageNet init) with an FPN-lite subject-head heatmap at 320x176, 0.89M params, int8 ONNX, plus dead-zone, EMA and speed-limited smoothing across frames",
+      "backend": "custom",
+      "format": "int8 ONNX",
+      "size_mb": 1.42,
+      "status": "private",
+      "files": [],
+      "config": {},
+      "hf": null,
+      "notes": "Live in the modcluster.com Video Suite; runs on the hosted API with MODCLUSTER_API_KEY. Weights are private.",
+      "input_format": "JSON: {sample} or {image_base64} (JPEG or PNG). The SDK runtime runs it on every frame and smooths the path.",
+      "example_input": {
+        "sample": "off_centre"
+      },
+      "output_format": "JSON, see example_output",
+      "example_output": {
+        "input_size": [
+          320,
+          176
+        ],
+        "subject_x": 0.1626,
+        "confidence": 0.9955,
+        "fell_back_to_centre": false,
+        "crop_9x16": {
+          "x": 3,
+          "y": 0,
+          "width": 99,
+          "height": 176
+        },
+        "timing": {
+          "compute_ms": 50.2
+        },
+        "image_jpeg_base64": "<base64, rendered in the playground>",
+        "note": "Frames the largest person in the shot. Video smoothing (dead zone, EMA, speed limit) runs across frames in the SDK runtime."
       }
     }
   ]
