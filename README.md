@@ -1,8 +1,8 @@
 # ModCluster SDK
 
-Run tiny, CPU-only specialist AI models locally from **Python**, **JavaScript/TypeScript (Node and Browser)**, the **CLI**, or **local HTTP**. Zero GPU required.
+Specialist AI models for **Python**, **JavaScript/TypeScript (Node and browser)**, the **CLI**, and **HTTP**. Call the hosted API with an API key, or run the same models locally.
 
-ModCluster models are small (about 0.1 to 63 MB), non-Transformer specialists (BiLSTM, BiGRU, TCN, 1D-CNN, LightGBM, and 4-bit Mamba where generation needs it). Each one does one job well: PII redaction, prompt-injection blocking, contract risk flags, code review, IaC checks, log triage, invoice parsing, offline audio and more. Your data never leaves the machine.
+ModCluster models are small specialists (about 0.1 to 63 MB): BiLSTM, BiGRU, TCN, 1D-CNN, LightGBM, and 4-bit Mamba where generation needs it. Each one does one job well: PII redaction, prompt-injection blocking, contract risk flags, code review, IaC checks, log triage, invoice parsing, offline audio, and more. A hosted call returns in one request. A local run keeps data on the machine.
 
 Website: [modcluster.com](https://modcluster.com)
 
@@ -13,6 +13,24 @@ pip install "modcluster[onnx]"      # Python SDK + CLI + local server (add [all]
 npm install modcluster onnxruntime-node   # Node.js
 npm install modcluster onnxruntime-web    # Browser (import from "modcluster/web")
 ```
+
+## Hosted API or local weights
+
+`mode="auto"` (the default) uses weights already on disk, then the hosted API when `MODCLUSTER_API_KEY` is set, then a public weight download. `mode="hosted"` always calls `POST /api/v1/run`. `mode="local"` always runs on this machine and, when an API key is set, downloads private weights from `POST /api/v1/models/download`. Those weights stay private. Nothing is published to a public Hugging Face repo.
+
+```bash
+modcluster login            # saves the key to ~/.modcluster/credentials.json (mode 0600)
+# or: export MODCLUSTER_API_KEY=...
+```
+
+```python
+import modcluster as mc
+
+mc.run("code-review/python-secrets", text)          # hosted, no weight download
+mc.run("privacy/pii-detector", text, mode="local")  # download with the API key, then run locally
+```
+
+Get a key at [modcluster.com/dashboard](https://modcluster.com/dashboard). `MODCLUSTER_BASE_URL` (or `base_url` / `baseUrl`) overrides `https://modcluster.com`.
 
 ## Quickstart (Python)
 
@@ -67,10 +85,13 @@ CommonJS works too: `const { ModCluster } = require("modcluster")`. The JS SDK r
 ## CLI and local server
 
 ```bash
+modcluster login                                        # save an API key (modcluster logout removes it)
 modcluster models --suite privacy                     # list models with status, backend, size, architecture
 modcluster info privacy/prompt-injection              # architecture, size, input format, example input and output
-modcluster pull privacy/pii-redactor                  # download weights into ~/.cache/modcluster
+modcluster pull privacy/pii-redactor                  # download weights (authenticated when an API key is set)
 modcluster run privacy/pii-redactor "Email john@acme.com"
+modcluster run --mode hosted --api-key "$MODCLUSTER_API_KEY" code-review/python-secrets snippet.py
+modcluster run --mode local code-review/python-secrets snippet.py
 modcluster run --models privacy/pii-detector,privacy/dlp-classifier note.txt
 modcluster run --models privacy/prompt-injection,privacy/pii-redactor --pipeline prompt.txt
 modcluster serve --models privacy/pii-redactor,support/intent --port 8080
@@ -110,10 +131,10 @@ The catalog lives in [`core/registry/models.json`](core/registry/models.json) an
 | Status | Meaning |
 | --- | --- |
 | `ready` | weights are public on Hugging Face and download on first use |
-| `private` | trained weights exist but are not published yet; run them with `local_paths` / `--local` |
+| `private` | trained weights exist. Run them on the hosted API, or download them with an API key and run locally. `local_paths` / `--local` still works |
 | `in-progress` | training, exporting or benchmarking; not runnable yet |
 
-As of v0.1.0 no weights are published yet, so every entry is `private` or `in-progress`. Entries flip to `ready` (with their Hugging Face repo) as each suite is released, and the SDK picks them up with no code changes. Point the SDK at weights you already have with `MODCLUSTER_LOCAL_MODELS=/path/to/weights` (layout `<suite>/<model-name>/<file>`) or per-model local paths.
+Private weights are available through the hosted API and through `POST /api/v1/models/download` for accounts that hold an API key. Public Hugging Face repos are added as each suite is released, and the SDK picks them up with no code changes. Point the SDK at weights you already have with `MODCLUSTER_LOCAL_MODELS=/path/to/weights` (layout `<suite>/<model-name>/<file>`) or per-model local paths.
 
 ## Architecture
 

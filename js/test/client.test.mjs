@@ -4,7 +4,7 @@ import { ModCluster, LruMemory, MemoryBudgetError, ModelNotAvailableError, Backe
 import { sleep } from "./helpers.mjs";
 
 function client(opts = {}) {
-  const mc = new ModCluster({ cacheDir: "/tmp/modcluster-js-test-cache", ...opts });
+  const mc = new ModCluster({ cacheDir: "/tmp/modcluster-js-test-cache", apiKey: null, credentialsPath: null, ...opts });
   mc.register("test/upper", (t) => ({ text: String(t).toUpperCase() }), { sizeMB: 1 });
   mc.register("test/exclaim", (t) => ({ text: t + "!" }), { sizeMB: 1 });
   mc.register("test/guard", (t) => ({ blocked: t.toLowerCase().includes("ignore previous") }), { sizeMB: 1 });

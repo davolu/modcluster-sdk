@@ -23,6 +23,23 @@ def slow_label(text, **kw):
     return {"label": "ok", "len": len(str(text))}
 
 
+@pytest.fixture(autouse=True)
+def isolate_modcluster_auth(monkeypatch, tmp_path_factory):
+    """Keep tests off the hosted API and away from a developer credentials file.
+
+    HOME is moved so ~/.modcluster/credentials.json is not the developer's file.
+    PYTHONPATH keeps `python -m modcluster` working, because a different HOME
+    hides the user site-packages directory.
+    """
+    monkeypatch.setenv("HOME", str(tmp_path_factory.mktemp("modcluster-home")))
+    monkeypatch.delenv("MODCLUSTER_API_KEY", raising=False)
+    monkeypatch.delenv("MODCLUSTER_BASE_URL", raising=False)
+    src = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "src"))
+    parts = [p for p in os.environ.get("PYTHONPATH", "").split(os.pathsep) if p]
+    if src not in parts:
+        monkeypatch.setenv("PYTHONPATH", os.pathsep.join([src, *parts]))
+
+
 @pytest.fixture
 def mc(tmp_path):
     client = ModCluster(cache_dir=str(tmp_path / "cache"))

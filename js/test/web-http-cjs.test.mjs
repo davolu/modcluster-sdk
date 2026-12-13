@@ -6,7 +6,7 @@ import { ModCluster as WebModCluster, WeightStore, parseCr4Header, ModelNotAvail
 import { ModClusterHttp } from "../dist/esm/index.js";
 
 test("modcluster/web shares the API and falls back to an in-memory store", async () => {
-  const mc = new WebModCluster({ maxMemoryMB: 8 });
+  const mc = new WebModCluster({ maxMemoryMB: 8, apiKey: null });
   assert.equal(mc.store.persistent, false);
   mc.register("test/upper", (t) => ({ text: t.toUpperCase() }), { sizeMB: 1 });
   assert.deepEqual(await mc.run("test/upper", "web"), { text: "WEB" });
@@ -35,7 +35,7 @@ test("ModClusterHttp talks to a modcluster serve compatible server", async () =>
     req.on("end", () => {
       res.setHeader("Content-Type", "application/json");
       const b = body ? JSON.parse(body) : {};
-      if (req.url === "/health") return res.end(JSON.stringify({ status: "ok", version: "0.1.0", loaded: [], memory_used_mb: 0 }));
+      if (req.url === "/health") return res.end(JSON.stringify({ status: "ok", version: "0.2.0", loaded: [], memory_used_mb: 0 }));
       if (req.url === "/v1/run") return res.end(JSON.stringify({ model: b.model, output: { echo: b.input } }));
       if (req.url === "/v1/run_many") return res.end(JSON.stringify({ outputs: Object.fromEntries(b.models.map((m) => [m, b.input])) }));
       res.statusCode = 404;

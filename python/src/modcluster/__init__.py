@@ -1,4 +1,4 @@
-"""ModCluster: run tiny CPU-only specialist AI models locally. Zero GPU required.
+"""ModCluster: specialist AI models, hosted or on your own machine.
 
     import modcluster as mc
     mc.run("privacy/pii-detector", "Email jane@acme.com")
@@ -8,12 +8,12 @@ from __future__ import annotations
 import threading
 from typing import Any, Dict, List, Optional, Sequence
 
+from ._version import __version__
+from .auth import remove_credentials, save_credentials
 from .client import ModCluster, Pipeline, StopIf
-from .errors import (BackendUnavailableError, MemoryBudgetError, ModClusterError, ModelNotAvailableError,
-                     UnknownModelError)
+from .errors import (AuthenticationError, BackendUnavailableError, MemoryBudgetError, ModClusterAPIError,
+                     ModClusterError, ModelNotAvailableError, UnknownModelError)
 from .registry import Registry
-
-__version__ = "0.1.0"
 
 _default: Optional[ModCluster] = None
 _default_lock = threading.Lock()
@@ -55,6 +55,16 @@ def clear_cache(model_id: Optional[str] = None) -> None:
     default_client().clear_cache(model_id)
 
 
+def login(api_key: str) -> str:
+    """Save an API key to ~/.modcluster/credentials.json (mode 0600)."""
+    return save_credentials(api_key)
+
+
+def logout() -> bool:
+    """Remove the saved API key. Returns True when a file was deleted."""
+    return remove_credentials()
+
+
 __all__ = ["ModCluster", "Pipeline", "Registry", "run", "run_many", "pipeline", "list_models", "pull", "info", "clear_cache",
-           "default_client", "ModClusterError", "UnknownModelError", "ModelNotAvailableError", "MemoryBudgetError",
-           "BackendUnavailableError", "__version__"]
+           "default_client", "login", "logout", "ModClusterError", "UnknownModelError", "ModelNotAvailableError",
+           "MemoryBudgetError", "BackendUnavailableError", "AuthenticationError", "ModClusterAPIError", "__version__"]

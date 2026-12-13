@@ -1,4 +1,5 @@
 """Exception types raised by the ModCluster SDK."""
+from __future__ import annotations
 
 
 class ModClusterError(Exception):
@@ -22,3 +23,15 @@ class MemoryBudgetError(ModClusterError):
 
 class BackendUnavailableError(ModClusterError):
     """An optional runtime dependency (onnxruntime, numpy, lightgbm...) is missing."""
+
+
+class AuthenticationError(ModClusterError):
+    """The API key is missing, rejected, or not allowed (HTTP 401 or 403)."""
+
+
+class ModClusterAPIError(ModClusterError):
+    """The ModCluster API returned a non-2xx response other than 401, 403, or 404."""
+
+    def __init__(self, message: str, status_code: int | None = None):
+        super().__init__(message)
+        self.status_code = status_code
