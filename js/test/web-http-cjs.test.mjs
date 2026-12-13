@@ -35,7 +35,7 @@ test("ModClusterHttp talks to a modcluster serve compatible server", async () =>
     req.on("end", () => {
       res.setHeader("Content-Type", "application/json");
       const b = body ? JSON.parse(body) : {};
-      if (req.url === "/health") return res.end(JSON.stringify({ status: "ok", version: "0.2.0", loaded: [], memory_used_mb: 0 }));
+      if (req.url === "/health") return res.end(JSON.stringify({ status: "ok", version: "0.2.1", loaded: [], memory_used_mb: 0 }));
       if (req.url === "/v1/run") return res.end(JSON.stringify({ model: b.model, output: { echo: b.input } }));
       if (req.url === "/v1/run_many") return res.end(JSON.stringify({ outputs: Object.fromEntries(b.models.map((m) => [m, b.input])) }));
       res.statusCode = 404;

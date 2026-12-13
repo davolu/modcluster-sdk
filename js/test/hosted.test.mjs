@@ -97,7 +97,7 @@ describe("hosted api and authenticated download", { concurrency: 1 }, () => {
       const hit = posts(api.state, "/api/v1/run");
       assert.equal(hit.length, 1);
       assert.equal(hit[0].authorization, "Bearer env-key");
-      assert.equal(hit[0].userAgent, "modcluster-sdk/0.2.0");
+      assert.equal(hit[0].userAgent, "modcluster-sdk/0.2.1");
       assert.equal(hit[0].contentType, "application/json");
       assert.equal(hit[0].body.model, "code-review/python-secrets");
       assert.equal(posts(api.state, "/api/v1/models/download").length, 0);
@@ -173,7 +173,7 @@ describe("hosted api and authenticated download", { concurrency: 1 }, () => {
       assert.equal(download.length, 1);
       assert.equal(download[0].authorization, "Bearer download-key");
       assert.deepEqual(download[0].body, { model: "privacy/pii-detector" });
-      assert.equal(download[0].userAgent, "modcluster-sdk/0.2.0");
+      assert.equal(download[0].userAgent, "modcluster-sdk/0.2.1");
       const gets = api.state.calls.filter((c) => c.method === "GET");
       assert.equal(gets.length, 1);
       assert.equal(gets[0].authorization, null);

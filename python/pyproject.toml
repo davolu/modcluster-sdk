@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "modcluster"
-version = "0.2.0"
+version = "0.2.1"
 description = "Specialist AI models for Python, with a hosted API, a local runtime, a CLI, and a local HTTP server."
 readme = "README.md"
 license = "Apache-2.0"

@@ -68,6 +68,10 @@ test("LruMemory unit behaviour", () => {
 
 test("unpublished and non-onnx models fail with clear errors", async () => {
   const mc = client();
-  await assert.rejects(mc.run("audio/offline-asr", "x"), (e) => e instanceof ModelNotAvailableError && e.message.includes("in-progress"));
-  await assert.rejects(mc.run("legal/redline-suggester", "x"), BackendUnavailableError);
+  await assert.rejects(mc.run("legal/clause-classifier", "x"), (e) => e instanceof ModelNotAvailableError && e.message.includes("in-progress"));
+  await assert.rejects(
+    mc.run("code-review/python-secrets", "x"),
+    (e) => e instanceof ModelNotAvailableError && e.message.includes("runs on the hosted API") && e.message.includes("modcluster.com/dashboard") && e.message.includes("localPaths"),
+  );
+  await assert.rejects(mc.run("legal/redline-suggester", "x", { mode: "local" }), BackendUnavailableError);
 });

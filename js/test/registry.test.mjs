@@ -35,6 +35,8 @@ test("info() returns architecture, size, input format and examples", () => {
   assert.equal(i.example_output.label, "INJECTION");
   assert.equal(i.loaded, false);
   const asr = mc.info("audio/offline-asr");
-  assert.equal(asr.example_output, null);
-  assert.ok(asr.output_format.startsWith("planned"));
+  assert.equal(asr.status, "private");
+  assert.equal(asr.example_output.wer_vs_reference, 0);
+  const pending = mc.info("legal/clause-classifier");
+  assert.equal(pending.status, "in-progress");
 });

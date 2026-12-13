@@ -117,10 +117,14 @@ export abstract class ModClusterBase {
   }
 
   protected notAvailable(spec: ModelSpec): ModelNotAvailableError {
-    const notes = (spec.notes ?? "").trim();
+    if (spec.status === "in-progress") {
+      return new ModelNotAvailableError(spec.id + " is still in training (status in-progress) and is not runnable yet.");
+    }
     return new ModelNotAvailableError(
-      spec.id + " is " + spec.status + ": " + (notes ? notes + " " : "") +
-        "Set MODCLUSTER_API_KEY to run it on the hosted API (get a key at https://modcluster.com/dashboard), or pass localPaths.",
+      spec.id +
+        " runs on the hosted API. Set MODCLUSTER_API_KEY (get one free at modcluster.com/dashboard), for example " +
+        'process.env.MODCLUSTER_API_KEY = "mc_live_..." or new ModCluster({ apiKey: "mc_live_..." }). ' +
+        "To run it offline with weights you already have, pass localPaths: { \"" + spec.id + "\": \"/path/to/file\" }.",
     );
   }
 
@@ -202,6 +206,10 @@ export abstract class ModClusterBase {
       const rest: Record<string, unknown> = { ...(options ?? {}) };
       delete rest.mode;
       return hostedRun(this.fetchImpl(), this.resolveBaseUrl(), key, id, input, rest);
+    }
+    if (mode === "auto" && !this.custom.has(id) && this.registry.has(id)) {
+      const spec = this.registry.get(id);
+      if (spec.status !== "ready" && !this.resolveApiKey() && !(await this.hasLocalWeights(spec))) throw this.notAvailable(spec);
     }
     const backend = await this.loadInMode(id, mode);
     return backend.run(input, options);
