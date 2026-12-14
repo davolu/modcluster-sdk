@@ -1,0 +1,39 @@
+name: publish-pypi
+
+# MANUAL ONLY. Nothing publishes on push, pull request or merge. To release, a maintainer runs this workflow by hand and types
+# "publish" in the confirm box. It builds the sdist and every platform wheel (wheels.yml), then uploads them to PyPI with
+# trusted publishing (no API token is stored in this repo). It also needs the "pypi" environment to approve the run.
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type "publish" to upload the built sdist and wheels to PyPI'
+        required: true
+        default: "no"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: ${{ inputs.confirm == 'publish' }}
+    uses: ./.github/workflows/wheels.yml
+
+  publish:
+    needs: build
+    if: ${{ inputs.confirm == 'publish' }}
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/modcluster
+    permissions:
+      id-token: write   # PyPI trusted publishing
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: "{sdist,wheels-*}"
+          path: dist
+          merge-multiple: true
+      - run: ls -l dist
+      - uses: pypa/gh-action-pypi-publish@release/v1

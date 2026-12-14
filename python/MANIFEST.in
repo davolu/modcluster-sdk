@@ -2,5 +2,8 @@ include README.md LICENSE
 include src/modcluster/data/models.json
 recursive-include src/modcluster/builder/runtime *.c
 recursive-include src/modcluster/builder/template *
-prune tests
+recursive-include tests *.py
+recursive-include tools *.py
+prune tests/__pycache__
 global-exclude *.onnx *.cr4 *.cr4g *.pt *.bin *.npz *.pyc
+include setup.py mc_build_runtime.py

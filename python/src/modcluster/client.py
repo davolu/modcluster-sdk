@@ -151,7 +151,7 @@ class ModCluster:
         """Build a Next.js + Prisma + SQLite app from a plain-English prompt into out_dir, on this machine.
 
         Downloads the 9 nextjs/* builder models into the cache on first use (sha256 checked; needs
-        MODCLUSTER_API_KEY), compiles the cr4gen runtime and npm-installs the Next.js template once, then
+        MODCLUSTER_API_KEY), uses the precompiled cr4gen runtime that ships in the wheel (no C compiler needed on normal installs) and npm-installs the Next.js template once, then
         runs plan -> generate -> verify (prisma, tsc, next build) with the build-fixer retry loop.
         on_event gets progress dicts: {"type", "step", "model", "status", "ms", "files", ...}.
         Extra keyword arguments: threads, max_fix (default 4), overwrite (default False).

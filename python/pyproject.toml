@@ -41,7 +41,17 @@ modcluster = "modcluster.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-modcluster = ["data/models.json", "builder/runtime/cr4gen.c", "builder/template/*", "builder/template/src/lib/*"]
+modcluster = ["data/models.json", "builder/runtime/cr4gen.c", "builder/runtime/bin/*", "builder/template/*", "builder/template/src/lib/*"]
+
+[tool.cibuildwheel]
+# One wheel per platform is enough: it is tagged py3-none-<platform> and works on every Python 3.9+.
+build-frontend = "build"
+environment = { MODCLUSTER_BUILD_RUNTIME = "1" }
+test-requires = "pytest"
+test-command = "python {package}/tools/smoke_runtime.py && python -m pytest -q {package}/tests/test_runtime_bundled.py"
+
+[tool.cibuildwheel.macos]
+environment = { MODCLUSTER_BUILD_RUNTIME = "1", MACOSX_DEPLOYMENT_TARGET = "11.0" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
