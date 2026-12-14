@@ -1,7 +1,7 @@
 /** HTTP calls to the ModCluster hosted API. No Node-only imports, so the browser build can use it. */
 import { AuthenticationError, ModClusterAPIError, UnknownModelError } from "./errors.js";
 
-export const SDK_VERSION = "0.2.1";
+export const SDK_VERSION = "0.3.0";
 export const USER_AGENT = "modcluster-sdk/" + SDK_VERSION;
 export const DEFAULT_BASE_URL = "https://modcluster.com";
 

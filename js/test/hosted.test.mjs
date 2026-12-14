@@ -115,7 +115,7 @@ describe("hosted api, public weight download and the API download fallback", { c
       const hit = posts(api.state, "/api/v1/run");
       assert.equal(hit.length, 1);
       assert.equal(hit[0].authorization, "Bearer env-key");
-      assert.equal(hit[0].userAgent, "modcluster-sdk/0.2.1");
+      assert.equal(hit[0].userAgent, "modcluster-sdk/0.3.0");
       assert.equal(hit[0].contentType, "application/json");
       assert.equal(hit[0].body.model, "code-review/python-secrets");
       assert.equal(posts(api.state, "/api/v1/models/download").length, 0);
@@ -260,7 +260,7 @@ describe("hosted api, public weight download and the API download fallback", { c
       assert.equal(download.length, 1);
       assert.equal(download[0].authorization, "Bearer download-key");
       assert.deepEqual(download[0].body, { model: "test/private-onnx" });
-      assert.equal(download[0].userAgent, "modcluster-sdk/0.2.1");
+      assert.equal(download[0].userAgent, "modcluster-sdk/0.3.0");
     } finally {
       await api.close();
     }

@@ -26,7 +26,7 @@ modcluster login            # saves the key to ~/.modcluster/credentials.json (m
 ```
 
 ```python
-# pip install -U "modcluster>=0.2.2"
+# pip install -U "modcluster>=0.3.0"
 import os
 import modcluster as mc
 

@@ -137,7 +137,7 @@ def test_auto_with_api_key_calls_hosted_run(api, tmp_path, monkeypatch):
     posts = _posts(api, "/api/v1/run")
     assert len(posts) == 1
     assert posts[0]["authorization"] == "Bearer env-key"
-    assert posts[0]["user_agent"] == "modcluster-sdk/0.2.2"
+    assert posts[0]["user_agent"] == "modcluster-sdk/0.3.0"
     assert posts[0]["content_type"] == "application/json"
     assert posts[0]["body"]["model"] == "code-review/python-secrets"
     assert _posts(api, "/api/v1/models/download") == []
@@ -252,7 +252,7 @@ def test_api_download_fallback_for_a_model_with_no_public_weights(api, tmp_path,
     download = _posts(api, "/api/v1/models/download")
     assert len(download) == 1 and download[0]["authorization"] == "Bearer download-key"
     assert download[0]["body"] == {"model": "test/private-echo"}
-    assert download[0]["user_agent"] == "modcluster-sdk/0.2.2"
+    assert download[0]["user_agent"] == "modcluster-sdk/0.3.0"
 
 
 def test_private_model_without_a_key_needs_the_hosted_api(tmp_path):
