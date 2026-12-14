@@ -10,6 +10,7 @@ The runtime has no third-party dependencies (it uses its own small thread pool, 
 beyond the C library. This file is build tooling only; it never runs on a user's machine."""
 from __future__ import annotations
 
+import glob
 import json
 import os
 import platform
@@ -53,16 +54,35 @@ def _build_unix(variant, out_path):
     return False, "\n".join(errors) or "no C compiler found"
 
 
+def _find_clang_cl():
+    found = shutil.which("clang-cl")
+    if found:
+        return found
+    roots = [os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)")]
+    for root in filter(None, roots):
+        for pat in (os.path.join(root, "LLVM", "bin", "clang-cl.exe"),
+                    os.path.join(root, "Microsoft Visual Studio", "*", "*", "VC", "Tools", "Llvm", "x64", "bin", "clang-cl.exe")):
+            hits = sorted(glob.glob(pat))
+            if hits:
+                return hits[-1]
+    return None
+
+
 def _build_windows(variant, out_path):
-    cl = shutil.which("cl") or shutil.which("clang-cl")
+    # generic and avx512 use MSVC. avx2 uses clang-cl when it is installed, because MSVC may fuse multiply-adds under /arch:AVX2,
+    # and the avx2 variant must give bit-identical results to generic (clang-cl: -ffp-contract=off).
+    cl = shutil.which("cl")
+    if variant == "avx2":
+        cl = _find_clang_cl()
+        if not cl:
+            return False, "clang-cl not found (the avx2 variant on Windows needs it)"
     if not cl:
         return False, "cl.exe was not found (run from a Visual Studio developer prompt)"
     if not X86 and variant != "generic":
         return False, "x86-64 only"
-    clang = "clang-cl" in cl.lower()
     isa = {"generic": [],
-           "avx2": ["-mavx2"] if clang else ["/arch:AVX2"],
-           "avx512": ["-mavx512f", "-mf16c", "-mfma"] if clang else ["/arch:AVX512"]}[variant]
+           "avx2": ["-mavx2", "/clang:-ffp-contract=off"],
+           "avx512": ["/arch:AVX512"]}[variant]
     work = tempfile.mkdtemp(prefix="mcrt")
     try:
         cmd = [cl, "/nologo", "/O2", "/MT", "/fp:precise", "/DMC_VARIANT_NAME=" + variant] + isa + ["/Fo" + work + os.sep, "/Fe" + out_path, SOURCE]
@@ -84,6 +104,7 @@ def _probe(path):
 
 def build(bin_dir):
     """Compile every variant that can be built on this machine into bin_dir. The generic one must build and run."""
+    bin_dir = os.path.abspath(bin_dir)
     os.makedirs(bin_dir, exist_ok=True)
     exe = ".exe" if sys.platform == "win32" else ""
     manifest = {"platform": sys.platform, "machine": platform.machine(), "variants": []}

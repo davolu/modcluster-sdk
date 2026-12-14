@@ -84,7 +84,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: ubuntu-x86_64, os: ubuntu-latest }
+          - { name: ubuntu-x86_64, os: ubuntu-24.04 }   # ubuntu-latest has no Python 3.9 builds
           - { name: ubuntu-aarch64, os: ubuntu-24.04-arm }
           - { name: macos-arm64, os: macos-15 }
           - { name: macos-x86_64, os: macos-15-intel }
