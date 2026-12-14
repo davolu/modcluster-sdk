@@ -18,7 +18,7 @@ npm install modcluster onnxruntime-web    # Browser (import from "modcluster/web
 
 `mode="auto"` (the default) uses weights already on disk, then the hosted API when `MODCLUSTER_API_KEY` is set, then a public weight download from Hugging Face. `mode="hosted"` always calls `POST /api/v1/run` and is the only mode that needs an API key. `mode="local"` always runs on this machine: it downloads the public Apache-2.0 weights from Hugging Face on first use (sha256 checked) with **no sign-in and no API key**. Everything ModCluster publishes is open source and free to use, and there is no billing.
 
-A few models (the Code Review suite, the content, video and audio suites, the GGUF and VITS models) publish weights that this SDK version has no local runtime for yet. For those, `mode="local"` stops with a message that links the Hugging Face repo, and you either run them on the hosted API (needs a key) or download the files with `modcluster pull <id>` and use them with your own runtime.
+A few models (the Code Review suite, the content, video and audio suites except `video/ffmpeg-scripts`, the GGUF and VITS models) publish weights that this SDK version has no local runtime for yet. For those, `mode="local"` stops with a message that links the Hugging Face repo, and you either run them on the hosted API (needs a key) or download the files with `modcluster pull <id>` and use them with your own runtime.
 
 ```bash
 modcluster login            # saves the key to ~/.modcluster/credentials.json (mode 0600)
@@ -103,6 +103,107 @@ const result = await guard.run(draftMessage);
 ```
 
 CommonJS works too: `const { ModCluster } = require("modcluster")`. The JS SDK runs ONNX specialists natively; for 4-bit `cr4`, NumPy and LightGBM models call a local `modcluster serve` with `ModClusterHttp`.
+
+## FFmpeg scripts and chat with tool calling
+
+`video/ffmpeg-scripts` (63.4 MB, int4) turns a plain-English video or audio edit into a short, step-by-step FFmpeg script, and handles follow-ups. It runs locally on the bundled cr4gen runtime (`pip install "modcluster[tokenizers]"`) or on the hosted API. The SDK only writes and checks the script (ffmpeg/ffprobe only, no shell metacharacters, no URLs, no absolute paths); it never runs it for you. Held-out (400 synthetic requests): 94.0% of scripts run without errors, 86.8% pass an ffprobe property check, 89.3% of follow-ups pass, 67.9% of requests with 3 or more operations pass, so read the script before you run it.
+
+```python
+# pip install -U "modcluster[tokenizers]"
+import os
+from modcluster import ModCluster
+
+os.environ["MODCLUSTER_API_KEY"] = "mc_live_..."  # hosted mode only: free key at https://modcluster.com/dashboard
+cluster = ModCluster()
+
+request = {
+    "request": "make talk.mp4 480p and remove the audio",
+    "files": ["media/talk.mp4"],  # a path that exists is described with ffprobe; or pass {name, duration_s, width, height, ...}
+}
+
+# Local: downloads the public Apache-2.0 weights from Hugging Face on first use, no key needed.
+local = cluster.run("video/ffmpeg-scripts", request, mode="local")
+print(local["script"])
+print(local["checks"], local["output_file"])
+
+# Hosted: same input and output, needs MODCLUSTER_API_KEY. Paths are not uploaded, so describe the files instead.
+hosted = cluster.run("video/ffmpeg-scripts", {
+    "request": "make talk.mp4 480p and remove the audio",
+    "files": [{"name": "talk.mp4", "kind": "video", "duration_s": 12, "width": 1280, "height": 720, "fps": 30, "has_audio": True, "size_mb": 0.4}],
+}, mode="hosted")
+```
+
+Output of the local run above (a real run; the script then ran on a 12 s 720p test clip and produced an 854x480 file with no audio track):
+
+```text
+import subprocess
+
+def run(cmd):
+    print("Running:", " ".join(cmd))
+    subprocess.run(cmd, check=True)
+
+# Step 1: scale to 480p height, keeping the aspect ratio
+run([
+    "ffmpeg", "-y", "-i", "talk.mp4", "-vf", "scale=-2:480", "-c:v", "libx264", "-crf", "23",
+    "-preset", "medium", "-c:a", "copy", "step1_scale.mp4",
+])
+
+# Step 2: drop the audio track and copy the video untouched
+run(["ffmpeg", "-y", "-i", "step1_scale.mp4", "-an", "-c:v", "copy", "talk_muted.mp4"])
+
+print("Done: talk_muted.mp4")
+
+{'safe': True, 'error': None} talk_muted.mp4
+```
+
+To run a script with the same safety rules, use `modcluster.backends.ffmpeg_exec.run_ffmpeg_script(script, workdir="media", outdir="media/out")`: it runs each `ffmpeg` command without a shell, never overwrites inputs and checks the result with ffprobe. For a follow-up, pass `"previous": {"request": "...", "output": <the previous output file>}`.
+
+`content/chat` (119.57 MB, RWKV-7 Q4_0 GGUF) is a small multi-turn chat model that calls your own tools with JSON arguments. It runs on the hosted API; its public weights also run under llama.cpp (`modcluster pull content/chat`, prompt format in `chat_format.py` on Hugging Face). Held-out: correct tool chosen 93.8%, arguments exact 87.5%, no call when none is needed 98.3%. It is a 191M model, so validate every tool call before you run the tool.
+
+```python
+import os
+from modcluster import ModCluster
+
+os.environ["MODCLUSTER_API_KEY"] = "mc_live_..."  # content/chat runs on the hosted API
+cluster = ModCluster()
+
+tools = [{
+    "name": "get_weather",
+    "description": "Get current weather for a city",
+    "parameters": {"type": "object", "properties": {"city": {"type": "string"}, "unit": {"type": "string", "enum": ["celsius", "fahrenheit"]}}, "required": ["city"]},
+}]
+messages = [{"role": "user", "content": "What is the weather like in Lagos right now? Use celsius."}]
+
+first = cluster.run("content/chat", {"messages": messages, "tools": tools}, mode="hosted")
+print(first["tool_call"])  # {'name': 'get_weather', 'arguments': {'city': 'Lagos', 'unit': 'Celsius'}}
+
+# Run your own tool, then send the call and its result back for a plain-language answer.
+weather = {"temperature": 31, "condition": "Partly cloudy", "humidity": 74}
+messages += [{"role": "assistant", "tool_call": first["tool_call"]}, {"role": "tool", "content": weather}]
+answer = cluster.run("content/chat", {"messages": messages, "tools": tools}, mode="hosted")
+print(answer["reply"])
+```
+
+The first call above returned `get_weather` with `{"city": "Lagos", "unit": "Celsius"}` in a real run: the right tool and city, with the enum value capitalised, which is the kind of slip to check for.
+
+```ts
+// npm install modcluster
+import { ModCluster } from "modcluster";
+
+const cluster = new ModCluster({ apiKey: process.env.MODCLUSTER_API_KEY });
+const script = await cluster.run("video/ffmpeg-scripts", {
+  request: "Clean the background noise out of lecture.mp4 and keep the video as it is.",
+  files: [{ name: "lecture.mp4", kind: "video", duration_s: 40, width: 1280, height: 720, fps: 30, has_audio: true, size_mb: 7.6 }],
+}, { mode: "hosted" });
+console.log(script.script);
+```
+
+```bash
+echo '{"request": "make talk.mp4 480p and remove the audio", "files": ["media/talk.mp4"]}' > edit.json
+modcluster run video/ffmpeg-scripts ./edit.json --json-input --mode local
+```
+
+The JS/TS SDK runs these two models on the hosted API (its local runtime covers ONNX models).
 
 ## Build a full Next.js app locally: `build_app`
 

@@ -39,6 +39,7 @@ Generated from core/registry/models.json. Run `modcluster info <id>` for any mod
 | `content/text-generator` | ready | RWKV-7 (191M params), QAT matched to llama.cpp Q4_0 | custom | 119.57 |
 | `content/translator` | ready | RWKV-7 (0.4B base), QAT matched to llama.cpp Q4_0 | custom | 283.39 |
 | `content/youtube-packager` | ready | RWKV-7 (191M params), QAT matched to llama.cpp Q4_0, served on CPU | custom | 119.57 |
+| `content/chat` | ready | RWKV-7 (191M params), QAT matched to llama.cpp Q4_0 | custom | 119.57 |
 | `iac/cicd-hardener` | ready | TCN (dilated 1D convolutions over BPE tokens) | onnx | 5.51 |
 | `iac/docker-k8s-scanner` | ready | Bidirectional GRU | onnx | 5.48 |
 | `iac/iam-auditor` | ready | Bidirectional GRU | onnx | 5.47 |
@@ -78,6 +79,7 @@ Generated from core/registry/models.json. Run `modcluster info <id>` for any mod
 | `video/scene-cut-detector` | ready | Per-frame tiny CNN (48x27) plus colour-layout and neighbour-similarity features into a dilated TCN, 1.18M params, int8 ONNX | custom | 1.35 |
 | `video/silence-trimmer` | ready | Log-mel (64 bands) into a 12-block dilated TCN (1D CNN, about 2.5 s receptive field), 0.82M params, int8 ONNX | custom | 0.99 |
 | `video/smart-vertical-crop` | ready | MobileNetV3-Large (ImageNet init) with an FPN-lite subject-head heatmap at 320x176, 0.89M params, int8 ONNX, plus dead-zone, EMA and speed-limited smoothing across frames | custom | 1.42 |
+| `video/ffmpeg-scripts` | ready | 116M Mamba + identifier Copy-Head, int4 (group 64), cr4gen runtime | custom | 63.44 |
 
 ## audio/call-qa-action-items
 
@@ -427,6 +429,16 @@ Hook titles, SEO description, Chapters with real timestamps, Tags, Shorts hooks
 - Output format: JSON, see example_output
 - Example output (real CPU run): `{"output": {"titles": ["AI Models on a Normal Laptop CPU", "Laptop AI: No GPU Setup", "Cost-Effective AI Training on CPU"], "description": "Learn how to run AI models on a normal laptop CPU with no GPU. Viewers will discover the setup process and cost comparison, essential for anyone interested in AI training on a budget.", "chapters": [{"t": "00:00", "title": "Introduction"}, {"t": "00:35", "title": "Install SDK"}, {"t": "01:20", "title": "Load Tiny Privacy Model"}, {"t": "02:40", "title": "Chain Pipeline"}, {"t": "04:05", "title": "Latency Comparison"}, {"t": "05:30", "title": "Compare Cost"}, {"t": "06:45", "title": "Conclusion"}], "tags": ["ai models", "laptop ai", "gpu", "cpu", "no gpu", "training ai", "cost effective", "privacy ai", "machine learning", "ai setup", "budget ai"], "shorts_hooks": [{"t": "00:35", "hook": "Install the SDK with a tiny privacy model for AI training on a normal laptop CPU."}, {"t": "02:40", "hook": "Chain the pipeline to block prompt injection before redaction."}, {"t": "05:30", "hook": "Compare cost and latency for the same AI model as on a cloud GPU."}]}, "rubric": {"pass": true, "errors": []}, "usage": {"prompt_tokens": 175, "gen_tokens": 275, "latency_s": 2.923, "decode_tok_per_s": 113.6, "finished": true}}`
 - Status: ready. Part of the modcluster.com Content Generation Suite. Weights are public on Hugging Face under Apache-2.0.
+
+## content/chat
+
+Multi-turn chat and JSON tool calling
+
+- Input format: string message, or JSON {messages: [{role: system|user|assistant|tool, content, tool_call?}], tools?: [{name, description, parameters}], max_tokens <= 300, temperature}
+- Example input: `{"messages": [{"role": "user", "content": "What is the weather like in Lagos right now? Use celsius."}], "tools": [{"name": "get_weather", "description": "Get current weather for a city", "parameters": {"type": "object", "properties": {"city": {"type": "string"}, "unit": {"type": "string", "enum": ["celsius", "fahrenheit"]}}, "required": ["city"]}}]}`
+- Output format: JSON {model, reply, tool_call: {name, arguments} | null, raw, usage}
+- Example output (real CPU run): `{"model": "content/chat", "reply": null, "tool_call": {"name": "get_weather", "arguments": {"city": "Lagos", "unit": "Celsius"}}, "raw": "<tool_call>{\"name\":\"get_weather\",\"arguments\":{\"city\":\"Lagos\",\"unit\":\"Celsius\"}}</tool_call>", "usage": {"prompt_tokens": 148, "gen_tokens": 31, "latency_s": 0.256, "tok_per_s": 322.7}}`
+- Status: ready. Part of the modcluster.com Content Generation Suite. Weights are public on Hugging Face under Apache-2.0. Run it on the hosted API (MODCLUSTER_API_KEY), or download the GGUF with 'modcluster pull content/chat' and serve it with llama.cpp (prompt format: chat_format.py in the Hugging Face repo). Small model: it can state wrong facts; validate tool-call arguments before running a tool.
 
 ## iac/cicd-hardener
 
@@ -816,3 +828,13 @@ Dead-air spans to cut (start, end), Speech activity per 10 ms frame, Seconds rem
 - Output format: JSON, see example_output
 - Example output (real CPU run): `{"input_size": [320, 176], "subject_x": 0.1626, "confidence": 0.9955, "fell_back_to_centre": false, "crop_9x16": {"x": 3, "y": 0, "width": 99, "height": 176}, "timing": {"compute_ms": 50.2}, "image_jpeg_base64": "<base64, rendered in the playground>", "note": "Frames the largest person in the shot. Video smoothing (dead zone, EMA, speed limit) runs across frames in the SDK runtime."}`
 - Status: ready. Part of the modcluster.com Video Suite. Weights are public on Hugging Face under Apache-2.0. The hosted API (MODCLUSTER_API_KEY) is optional.
+
+## video/ffmpeg-scripts
+
+Plain-English video and audio edits to a step-by-step FFmpeg script, with follow-ups
+
+- Input format: request string, or JSON {request, files: [name | path | {name, kind: video|audio|image, duration_s, width, height, fps, has_audio, size_mb}], previous?: {request, output}, max_new_tokens <= 900}
+- Example input: `{"request": "cut lecture.mp4 from 0:05 to 0:25 and add logo.png in the bottom-right corner", "files": [{"name": "lecture.mp4", "kind": "video", "duration_s": 40, "width": 1280, "height": 720, "fps": 30, "has_audio": true, "size_mb": 7.6}, {"name": "logo.png", "kind": "image", "width": 200, "height": 80}]}`
+- Output format: JSON {model, script, commands, output_file, checks: {safe, error}, usage}
+- Example output (real CPU run): `{"model": "video/ffmpeg-scripts", "script": "import subprocess\n\ndef run(cmd):\n    print(\"Running:\", \" \".join(cmd))\n    subprocess.run(cmd, check=True)\n\n# Step 1: cut the section from 0:05 to 0:25 (stream copy, no quality loss)\nrun([\n    \"ffmpeg\", \"-y\", \"-ss\", \"0:05\", \"-to\", \"0:25\", \"-i\", \"lecture.mp4\", \"-c\", \"copy\",\n    \"step1_trimmed.mp4\",\n])\n\n# Step 2: overlay logo.png in the bottom-right (20px margin)\nrun([\n    \"ffmpeg\", \"-y\", \"-i\", \"step1_trimmed.mp4\", \"-i\", \"logo.png\", \"-filter_complex\",\n    \"[0:v][1:v]overlay=W-w-20:H-h-20\", \"-c:v\", \"libx264\", \"-crf\", \"23\", \"-preset\", \"veryfast\",\n    \"-c:a\", \"copy\", \"lecture_watermarked.mp4\",\n])\n\nprint(\"Done: lecture_watermarked.mp4\")\n", "commands": [["ffmpeg", "-y", "-ss", "0:05", "-to", "0:25", "-i", "lecture.mp4", "-c", "copy", "step1_trimmed.mp4"], ["ffmpeg", "-y", "-i", "step1_trimmed.mp4", "-i", "logo.png", "-filter_complex", "[0:v][1:v]overlay=W-w-20:H-h-20", "-c:v", "libx264", "-crf", "23", "-preset", "veryfast", "-c:a", "copy", "lecture_watermarked.mp4"]], "output_file": "lecture_watermarked.mp4", "checks": {"safe": true, "error": null}, "usage": {"prompt_tokens": 76, "new_tokens": 242, "latency_s": 3.008, "tok_per_s": 83.7}}`
+- Status: ready. Part of the modcluster.com Video Suite. Weights are public on Hugging Face under Apache-2.0. The hosted API (MODCLUSTER_API_KEY) is optional. Local mode runs on the bundled cr4gen runtime and needs the tokenizers package. Held-out (400 synthetic requests): 94.0% of scripts run without errors, 86.8% pass the output property check, 89.3% of follow-ups pass, 67.9% of requests with 3+ operations pass. The script is checked but never executed by the SDK; read it before you run it.
