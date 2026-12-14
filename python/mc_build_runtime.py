@@ -114,7 +114,8 @@ def build(bin_dir):
         if not ok:
             if variant == "generic":
                 raise SystemExit("[build_runtime] could not build the generic runtime:\n" + err)
-            log("skipping %s: %s" % (variant, err.splitlines()[0][:300] if err else "not buildable here"))
+            lines = [l for l in err.splitlines() if "error" in l.lower()] or err.splitlines()
+            log("skipping %s: %s" % (variant, " | ".join(l.strip()[:300] for l in lines[:6]) if err else "not buildable here"))
             continue
         if sys.platform != "win32":
             os.chmod(out, 0o755)
