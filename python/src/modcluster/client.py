@@ -74,7 +74,7 @@ class ModCluster:
     private weights from POST /api/v1/models/download first.
     """
 
-    def __init__(self, cache_dir: str = DEFAULT_CACHE_DIR, max_memory_mb: Optional[float] = None, offline: bool = False,
+    def __init__(self, cache_dir: Optional[str] = None, max_memory_mb: Optional[float] = None, offline: bool = False,
                  local_paths: Optional[Dict[str, str]] = None, registry: Optional[Registry] = None, threads: Optional[int] = None,
                  api_key: Optional[str] = None, base_url: Optional[str] = None, mode: str = "auto"):
         if mode not in MODES:
@@ -145,6 +145,20 @@ class ModCluster:
         key = self._resolved_api_key()
         return self.cache.resolve(self.registry.get(model_id), self._local.get(model_id),
                                   api_key=key, base_url=self._resolved_base_url(), authenticated=bool(key))
+
+    def build_app(self, prompt: str, out_dir: str, on_event: Optional[Callable[[Dict[str, Any]], None]] = None,
+                  **kwargs: Any) -> Dict[str, Any]:
+        """Build a Next.js + Prisma + SQLite app from a plain-English prompt into out_dir, on this machine.
+
+        Downloads the 9 nextjs/* builder models into the cache on first use (sha256 checked; needs
+        MODCLUSTER_API_KEY), compiles the cr4gen runtime and npm-installs the Next.js template once, then
+        runs plan -> generate -> verify (prisma, tsc, next build) with the build-fixer retry loop.
+        on_event gets progress dicts: {"type", "step", "model", "status", "ms", "files", ...}.
+        Extra keyword arguments: threads, max_fix (default 4), overwrite (default False).
+        Returns a report dict with ok, out_dir, files, wall_s and per-step timings.
+        """
+        from .builder import build_app as _build_app
+        return _build_app(self, prompt, out_dir, on_event, **kwargs)
 
     def clear_cache(self, model_id: Optional[str] = None) -> None:
         if model_id:
