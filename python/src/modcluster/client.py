@@ -69,9 +69,9 @@ class ModCluster:
     """Run ModCluster specialist models on the hosted API or locally on CPU.
 
     mode="auto" (default) uses weights already on disk, otherwise the hosted API when an
-    API key is available, otherwise a public weight download. mode="hosted" always calls
-    POST /api/v1/run. mode="local" always runs on CPU and, when an API key is set, downloads
-    private weights from POST /api/v1/models/download first.
+    API key is available, otherwise a public weight download from Hugging Face. mode="hosted" always calls
+    POST /api/v1/run and is the only mode that needs an API key. mode="local" always runs on CPU
+    and downloads the public Apache-2.0 weights from Hugging Face on first use: no sign-in and no API key.
     """
 
     def __init__(self, cache_dir: Optional[str] = None, max_memory_mb: Optional[float] = None, offline: bool = False,
@@ -137,8 +137,8 @@ class ModCluster:
     def pull(self, model_id: str) -> List[str]:
         """Make sure the weights are on disk and return their paths.
 
-        When an API key is available, private weights are fetched from
-        POST /api/v1/models/download. Otherwise a public Hugging Face repo is used.
+        Public weights come from Hugging Face (Apache-2.0) with no API key. Only a model with no public
+        weights yet is fetched with an API key, through POST /api/v1/models/download.
         """
         if model_id in self._custom:
             return []
@@ -218,6 +218,8 @@ class ModCluster:
         if spec["backend"] not in BACKENDS:
             raise UnknownModelError("%s uses backend %r which is not installed" % (model_id, spec["backend"]))
         key = self._resolved_api_key()
+        if self._no_local_runtime(spec, model_id):
+            raise hosted_only_error(spec)
         paths = self.cache.resolve(spec, self._local.get(model_id), api_key=key, base_url=self._resolved_base_url(),
                                    authenticated=mode == "local" and bool(key))
         return BACKENDS[spec["backend"]](spec, paths, self.threads)
@@ -246,6 +248,12 @@ class ModCluster:
                 self._loaded[model_id] = _Loaded(backend, nbytes)
             return backend
 
+    def _no_local_runtime(self, spec: Dict[str, Any], model_id: str) -> bool:
+        """True when the published weights have no local runtime in this SDK and the caller gave no weights of their own."""
+        if spec.get("local_runtime") is not False:
+            return False
+        return self.cache._from_local(spec, self._local.get(model_id)) is None
+
     def _route(self, model_id: str, mode: str) -> str:
         """Return 'hosted' or 'local' for this call."""
         if model_id in self._custom:
@@ -255,6 +263,10 @@ class ModCluster:
         if mode == "local":
             return "local"
         spec = self.registry.get(model_id)
+        if self._no_local_runtime(spec, model_id):
+            if self._resolved_api_key():
+                return "hosted"
+            raise hosted_only_error(spec)
         if self.cache.available(spec, self._local.get(model_id)):
             return "local"
         if self._resolved_api_key():

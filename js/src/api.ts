@@ -101,3 +101,25 @@ export async function verifiedBytes(fetchImpl: typeof fetch, file: RemoteFile): 
   }
   return bytes;
 }
+
+/** Where one public weight file lives on Hugging Face. Override the host with MODCLUSTER_HF_ENDPOINT (mirrors, tests). */
+export function hfFileUrl(hf: { repo: string; revision?: string; path_prefix?: string; files?: Record<string, { repo?: string; path?: string; revision?: string }> }, file: string): string {
+  const entry = hf.files?.[file] ?? {};
+  const path = entry.path ?? ((hf.path_prefix ?? "").replace(/^\/|\/$/g, "") + "/" + file).replace(/^\//, "");
+  const env = typeof process !== "undefined" ? process.env?.MODCLUSTER_HF_ENDPOINT : undefined;
+  const endpoint = (env || "https://huggingface.co").replace(/\/+$/, "");
+  return endpoint + "/" + (entry.repo ?? hf.repo) + "/resolve/" + (entry.revision ?? hf.revision ?? "main") + "/" + path;
+}
+
+/** Downloads one public Apache-2.0 weight file from Hugging Face (no key, no token) and checks its sha256 when the registry has one. */
+export async function publicWeightBytes(fetchImpl: typeof fetch, spec: { hf: any; sha256?: Record<string, string> }, file: string): Promise<Uint8Array> {
+  const bytes = await downloadBytes(fetchImpl, hfFileUrl(spec.hf, file));
+  const expected = spec.sha256?.[file];
+  if (expected && expected.trim()) {
+    const got = await sha256Hex(bytes);
+    if (got.toLowerCase() !== expected.trim().toLowerCase()) {
+      throw new ModClusterAPIError("sha256 mismatch for " + file + ": expected " + expected + ", got " + got);
+    }
+  }
+  return bytes;
+}

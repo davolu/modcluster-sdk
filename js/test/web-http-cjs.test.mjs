@@ -11,7 +11,7 @@ test("modcluster/web shares the API and falls back to an in-memory store", async
   mc.register("test/upper", (t) => ({ text: t.toUpperCase() }), { sizeMB: 1 });
   assert.deepEqual(await mc.run("test/upper", "web"), { text: "WEB" });
   assert.equal(mc.info("privacy/pii-detector").architecture, "char CNN + 2-layer BiLSTM + CRF");
-  await assert.rejects(mc.run("privacy/dlp-classifier", "x"), ModelNotAvailableError);
+  await assert.rejects(mc.run("audio/offline-asr", "x"), ModelNotAvailableError);
   const s = new WeightStore("t");
   await s.set("k", new Uint8Array([1, 2]));
   assert.deepEqual([...(await s.get("k"))], [1, 2]);

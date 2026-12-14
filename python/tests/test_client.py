@@ -66,12 +66,13 @@ def test_in_progress_model_is_not_runnable(mc):
     assert "in-progress" in str(e.value)
 
 
-def test_private_model_without_key_explains_the_hosted_api(mc, monkeypatch):
+def test_model_without_a_local_runtime_explains_the_hosted_api(mc, monkeypatch):
     monkeypatch.delenv("MODCLUSTER_API_KEY", raising=False)
     with pytest.raises(ModelNotAvailableError) as e:
         mc.run("code-review/python-secrets", "x")
     message = str(e.value)
-    assert "code-review/python-secrets runs on the hosted API" in message
+    assert "code-review/python-secrets has public Apache-2.0 weights at https://huggingface.co/" in message
+    assert "so it runs on the hosted API" in message
     assert "Set MODCLUSTER_API_KEY (get one free at modcluster.com/dashboard)" in message
     assert "local_paths={'code-review/python-secrets'" in message
 

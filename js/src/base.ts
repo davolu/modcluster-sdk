@@ -67,10 +67,21 @@ export abstract class ModClusterBase {
     return this.options.fetch ?? globalThis.fetch;
   }
 
-  /** Private weights are pulled from the API only for an explicit local run (or pull()) when a key is set. */
-  protected wantsApiDownload(mode: RunMode): boolean {
-    if (this.options.offline) return false;
+  /** True when the weights are public on Hugging Face (Apache-2.0): they download with no sign-in and no API key. */
+  protected hasPublicWeights(spec: ModelSpec): boolean {
+    return spec.status === "ready" && Boolean(spec.hf?.repo) && (spec.files?.length ?? 0) > 0;
+  }
+
+  /** The signed API download is only a fallback for a model with no public weights, and needs an API key. */
+  protected wantsApiDownload(spec: ModelSpec, mode: RunMode): boolean {
+    if (this.options.offline || this.hasPublicWeights(spec)) return false;
     return mode === "local" && Boolean(this.resolveApiKey());
+  }
+
+  /** Published files this SDK cannot run locally yet, and no weights of the caller's own. */
+  protected async noLocalRuntime(spec: ModelSpec): Promise<boolean> {
+    if (spec.local_runtime !== false) return false;
+    return !(await this.hasLocalWeights(spec));
   }
 
   get maxMemoryMB(): number | null {
@@ -120,9 +131,13 @@ export abstract class ModClusterBase {
     if (spec.status === "in-progress") {
       return new ModelNotAvailableError(spec.id + " is still in training (status in-progress) and is not runnable yet.");
     }
+    const repo = spec.hf?.repo;
+    const published = spec.status === "ready" && repo
+      ? spec.id + " has public Apache-2.0 weights at https://huggingface.co/" + repo + " (get them with: modcluster pull " + spec.id + "), but this SDK version has no local runtime for those files yet, so it runs on the hosted API. "
+      : spec.id + " has no public weights yet, so it runs on the hosted API. ";
     return new ModelNotAvailableError(
-      spec.id +
-        " runs on the hosted API. Set MODCLUSTER_API_KEY (get one free at modcluster.com/dashboard), for example " +
+      published +
+        "Set MODCLUSTER_API_KEY (get one free at modcluster.com/dashboard), for example " +
         'process.env.MODCLUSTER_API_KEY = "mc_live_..." or new ModCluster({ apiKey: "mc_live_..." }). ' +
         "To run it offline with weights you already have, pass localPaths: { \"" + spec.id + "\": \"/path/to/file\" }.",
     );
@@ -133,7 +148,7 @@ export abstract class ModClusterBase {
     if (mode === "hosted") return true;
     if (mode === "local") return false;
     if (!this.registry.has(id)) return false;
-    if (await this.hasLocalWeights(this.registry.get(id))) return false;
+    if (await this.hasLocalWeights(this.registry.get(id)) && !(await this.noLocalRuntime(this.registry.get(id)))) return false;
     return Boolean(this.resolveApiKey());
   }
 
@@ -173,6 +188,7 @@ export abstract class ModClusterBase {
         id + " uses the " + spec.backend + " backend. The JS SDK runs ONNX and custom models; use the Python SDK for this backend, or run 'modcluster serve' and call it with ModClusterHttp.",
       );
     }
+    if (await this.noLocalRuntime(spec)) throw this.notAvailable(spec);
     const weights = await this.resolveWeights(spec, mode);
     return this.openBackend(spec, weights);
   }
@@ -183,7 +199,7 @@ export abstract class ModClusterBase {
     return OnnxBackend.create(ort, spec, weights.model, weights.bytes, this.options.threads ?? 1);
   }
 
-  /** Download weights into the local cache. Uses the authenticated API when an API key is set. */
+  /** Download weights into the local cache. Public weights come from Hugging Face with no key; the API is only a fallback for unpublished models. */
   async pull(id: string): Promise<string[]> {
     if (this.custom.has(id)) return [];
     this.info(id);
@@ -209,7 +225,7 @@ export abstract class ModClusterBase {
     }
     if (mode === "auto" && !this.custom.has(id) && this.registry.has(id)) {
       const spec = this.registry.get(id);
-      if (spec.status !== "ready" && !this.resolveApiKey() && !(await this.hasLocalWeights(spec))) throw this.notAvailable(spec);
+      if (!this.resolveApiKey() && ((spec.status !== "ready" && !(await this.hasLocalWeights(spec))) || (await this.noLocalRuntime(spec)))) throw this.notAvailable(spec);
     }
     const backend = await this.loadInMode(id, mode);
     return backend.run(input, options);

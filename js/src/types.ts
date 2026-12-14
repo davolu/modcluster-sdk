@@ -5,6 +5,8 @@ export interface HfLocation {
   repo: string;
   revision?: string;
   path_prefix?: string;
+  /** Per-file overrides (repo, path, revision) for models whose files live in more than one Hugging Face repo. */
+  files?: Record<string, { repo?: string; path?: string; revision?: string }>;
 }
 
 export interface ModelSpec {
@@ -20,6 +22,8 @@ export interface ModelSpec {
   files: string[];
   /** Expected sha256 per file, checked after download (when present). */
   sha256?: Record<string, string>;
+  /** false when the published files have no local runtime in this SDK version yet (use the hosted API or local weights). */
+  local_runtime?: boolean;
   hf: HfLocation | null;
   config: Record<string, any>;
   notes?: string;
@@ -59,7 +63,7 @@ export interface ModClusterOptions {
   wasmPaths?: string;
   /**
    * auto (default): weights already on disk, else the hosted API when an API key is set, else a public download.
-   * hosted: always POST /api/v1/run. local: always run on CPU, downloading private weights when an API key is set.
+   * hosted: always POST /api/v1/run. local: always run on CPU, downloading the public Apache-2.0 weights from Hugging Face (no API key).
    */
   mode?: RunMode;
   /** API key. null skips the environment variable and the saved credentials file. */
