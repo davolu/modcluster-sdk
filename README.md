@@ -100,7 +100,7 @@ CommonJS works too: `const { ModCluster } = require("modcluster")`. The JS SDK r
 
 The Next.js App Builder turns a plain-English prompt into a working Next.js + Prisma + SQLite app on your own machine. The 9 tiny specialist models run one at a time: `nextjs/spec-planner` or `nextjs/spec-extractor` plans the app, then `nextjs/data-builder`, `nextjs/api-builder`, `nextjs/auth-builder`, `nextjs/pages-builder` and `nextjs/ui-builder` write the code. The project is then checked with `prisma validate`, `prisma generate`, `prisma db push`, a seed, `tsc` and `next build`, and `nextjs/build-fixer` patches any compiler error and retries. `nextjs/diff-patcher` is downloaded with the others for follow-up edits.
 
-Requirements: Python 3.9+, Node.js 18.18+ with npm, and a C compiler (gcc or clang) to build the small native runtime once.
+Requirements: Python 3.9+, Node.js 18.18+ with npm, and a ModCluster API key. **No C compiler is needed:** `pip install` ships the small native runtime precompiled for Linux (x86-64 and ARM64, glibc and musl), macOS (Intel and Apple silicon) and Windows (x86-64). A compiler (gcc or clang) is only a fallback for an unusual platform that has no prebuilt wheel.
 
 Disk: the 9 tiny specialist models are about 63 MB each, about 570 MB in total (downloaded once into the cache).
 
@@ -200,9 +200,30 @@ verify next_build done 14316
 True 29 files in 210.42 s
 ```
 
-**Caching.** The first build downloads the 9 tiny specialist models (about 570 MB, sha256 checked) into ``/.cache/modcluster/nextjs/<name>/` through `POST /api/v1/models/download` with your API key, compiles the runtime into ``/.cache/modcluster/nextjs/_runtime/` and runs `npm ci` once for the Next.js template in ``/.cache/modcluster/nextjs/_template-*/`. Every later build runs offline: pass `offline=True` (CLI: `--offline`, or `MODCLUSTER_OFFLINE=1`) to make sure nothing is downloaded. Change the location with `cache_dir=` or `MODCLUSTER_CACHE`. Generated apps link to the shared template `node_modules`; run `npm install` inside an app to make it standalone.
+**Caching.** The first build downloads the 9 tiny specialist models (about 570 MB, sha256 checked) into `~/.cache/modcluster/nextjs/<name>/` through `POST /api/v1/models/download` with your API key, uses the runtime that ships in the wheel (nothing is compiled) and runs `npm ci` once for the Next.js template in `~/.cache/modcluster/nextjs/_template-*/`. Every later build runs offline: pass `offline=True` (CLI: `--offline`, or `MODCLUSTER_OFFLINE=1`) to make sure nothing is downloaded. Change the location with `cache_dir=` or `MODCLUSTER_CACHE`. Generated apps link to the shared template `node_modules`; run `npm install` inside an app to make it standalone.
 
-**Options.** `build_app(prompt, out_dir, on_event=None, threads=None, max_fix=4, overwrite=False)`. `out_dir` must be new or empty unless `overwrite=True` (CLI: `--force`). The runtime uses AVX-512 when the CPU has it and portable C everywhere else (about 3x slower). Set `MODCLUSTER_CR4GEN` to use your own cr4gen binary.
+**Check the runtime (no compiler involved).** The SDK uses the runtime bundled in the wheel and picks the fastest variant your CPU supports (AVX-512, then AVX2, then portable). All variants produce the same output.
+
+```python
+import os
+from modcluster.builder import runtime
+
+# MODCLUSTER_API_KEY is only needed to download the models, not for this check.
+exe, compiled = runtime.ensure_runtime(os.path.expanduser("~/.cache/modcluster"))
+print(exe)
+print("compiled just now:", compiled)
+print(runtime.LAST)
+```
+
+Sample output (Linux x86-64 with AVX-512, no gcc or clang installed):
+
+```text
+/home/you/.venv/lib/python3.13/site-packages/modcluster/builder/runtime/bin/cr4gen-avx512
+compiled just now: False
+{'source': 'bundled', 'variant': 'avx512'}
+```
+
+**Options.** `build_app(prompt, out_dir, on_event=None, threads=None, max_fix=4, overwrite=False)`. `out_dir` must be new or empty unless `overwrite=True` (CLI: `--force`). The bundled runtime picks AVX-512 when the CPU has it, then AVX2, then portable C (about 3x slower than AVX-512), always with the same output. Set `MODCLUSTER_CR4GEN` to use your own cr4gen binary, or `MODCLUSTER_CR4GEN_VARIANT=generic` (or `avx2`, `avx512`) to force a bundled variant. Only on an unusual platform with no prebuilt wheel does the SDK compile `cr4gen.c` once with gcc or clang, and it tells you clearly if neither is installed.
 
 A ready-made local web UI (prompt box, live progress, file tree and live preview) is in [davolu/modcluster-web-builder-example](https://github.com/davolu/modcluster-web-builder-example).
 

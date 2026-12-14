@@ -4,3 +4,4 @@ recursive-include src/modcluster/builder/runtime *.c
 recursive-include src/modcluster/builder/template *
 prune tests
 global-exclude *.onnx *.cr4 *.cr4g *.pt *.bin *.npz *.pyc
+include setup.py mc_build_runtime.py

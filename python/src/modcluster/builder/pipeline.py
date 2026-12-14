@@ -19,6 +19,7 @@ from . import verifier as V
 from .dsl import from_dsl
 from .errors import BuildError
 from .router import Router
+from .runtime import LAST as RT_LAST
 from .runtime import Specialist, ensure_runtime, load_tokenizer
 
 if TYPE_CHECKING:
@@ -86,11 +87,12 @@ def build_app(client: "ModCluster", prompt: str, out_dir: str, on_event: Optiona
     tok = load_tokenizer(weights["nextjs/spec-planner"].tokenizer)
     ident = weights["nextjs/spec-planner"].ident
 
-    # 3. native runtime (compiled once) and the Next.js template (npm install once)
+    # 3. native runtime (bundled in the platform wheel; compiled once from source only on an unusual platform) and the Next.js template (npm install once)
     t = time.time()
     emit(type="step", step="runtime", status="start")
     runtime, compiled = ensure_runtime(client.cache.cache_dir)
-    emit(type="step", step="runtime", status="done" if compiled else "cached", ms=int((time.time() - t) * 1000))
+    emit(type="step", step="runtime", status="done" if compiled else "cached", ms=int((time.time() - t) * 1000),
+         source=RT_LAST.get("source"), variant=RT_LAST.get("variant"))
     t = time.time()
     emit(type="step", step="install", status="start")
     tpl, installed = P.ensure_template(client.cache.cache_dir, tools["npm"])

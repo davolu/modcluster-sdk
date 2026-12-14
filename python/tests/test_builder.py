@@ -141,6 +141,7 @@ def test_make_app_refuses_a_non_empty_folder(tmp_path):
 @pytest.mark.skipif(not RT._compilers(), reason="no C compiler")
 def test_cr4gen_runtime_compiles(tmp_path, monkeypatch):
     monkeypatch.delenv("MODCLUSTER_CR4GEN", raising=False)
+    monkeypatch.setenv("MODCLUSTER_CR4GEN_NO_BUNDLED", "1")      # exercise the compile-from-source fallback
     exe, compiled = RT.ensure_runtime(str(tmp_path))
     assert compiled and os.access(exe, os.X_OK)
     assert RT.ensure_runtime(str(tmp_path)) == (exe, False)
@@ -164,3 +165,100 @@ def test_end_to_end_build(tmp_path):
     assert r.returncode == 0, r.stderr[-2000:]
     assert report["ok"] and (out / ".next").is_dir()
     assert any(e.get("step") == "verify" and e.get("name") == "next_build" and e.get("status") == "done" for e in events)
+
+
+# ---- prebuilt runtime -------------------------------------------------------------------------------------------------------------
+
+def _fake_bundle(tmp_path, monkeypatch, variants):
+    """A fake runtime/bin with a manifest and shell-script binaries; `variants` is [(name, requires, body)]."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    entries = []
+    for name, requires, ok in variants:
+        f = bin_dir / ("cr4gen-" + name)
+        f.write_text("#!/bin/sh\n" + ('echo "cr4gen-probe ok %s"\n' % name if ok else "exit 7\n"))
+        f.chmod(0o755)
+        entries.append({"name": name, "file": f.name, "requires": requires, "openmp": False})
+    (bin_dir / "manifest.json").write_text(json.dumps({"variants": entries}))
+    monkeypatch.setattr(RT, "BIN_DIR", str(bin_dir))
+    monkeypatch.setattr(RT, "_PROBES", {})
+    monkeypatch.delenv("MODCLUSTER_CR4GEN", raising=False)
+    monkeypatch.delenv("MODCLUSTER_CR4GEN_VARIANT", raising=False)
+    monkeypatch.delenv("MODCLUSTER_CR4GEN_NO_BUNDLED", raising=False)
+    return bin_dir
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="uses shell-script stand-ins for the binaries")
+def test_bundled_runtime_is_used_without_any_compiler(tmp_path, monkeypatch):
+    bin_dir = _fake_bundle(tmp_path, monkeypatch, [("avx512", ["avx512f"], True), ("generic", [], True)])
+    monkeypatch.setattr(RT, "cpu_flags", lambda: {"avx512f", "avx2"})
+    monkeypatch.setattr(RT, "_is_x86", lambda: True)
+    monkeypatch.setattr(RT, "_compilers", lambda: [])          # no gcc or clang on this machine
+    monkeypatch.setattr(RT.subprocess, "run", RT.subprocess.run)  # the probe really runs the binary
+    exe, compiled = RT.ensure_runtime(str(tmp_path / "cache"))
+    assert (exe, compiled) == (str(bin_dir / "cr4gen-avx512"), False)
+    assert RT.LAST == {"source": "bundled", "variant": "avx512"}
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="uses shell-script stand-ins for the binaries")
+def test_bundled_variant_follows_cpu_features_and_probe(tmp_path, monkeypatch):
+    bin_dir = _fake_bundle(tmp_path, monkeypatch, [("avx512", ["avx512f"], True), ("avx2", ["avx2"], False), ("generic", [], True)])
+    monkeypatch.setattr(RT, "_is_x86", lambda: True)
+    cache = str(tmp_path / "cache")
+    monkeypatch.setattr(RT, "cpu_flags", lambda: {"avx2"})      # no AVX-512 -> skip it
+    assert RT.find_bundled(cache) == (str(bin_dir / "cr4gen-generic"), "generic")  # avx2 binary fails its probe -> generic
+    monkeypatch.setattr(RT, "cpu_flags", lambda: set())
+    assert RT.find_bundled(cache)[1] == "generic"
+    monkeypatch.setenv("MODCLUSTER_CR4GEN_VARIANT", "avx2")
+    assert RT.find_bundled(cache) is None                         # forced variant that does not run -> nothing bundled fits
+    monkeypatch.setenv("MODCLUSTER_CR4GEN_VARIANT", "nope")
+    with pytest.raises(BuildError, match="only bundles"):
+        RT.find_bundled(cache)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="uses shell-script stand-ins for the binaries")
+def test_bundled_binary_without_exec_bit_is_still_used(tmp_path, monkeypatch):
+    bin_dir = _fake_bundle(tmp_path, monkeypatch, [("generic", [], True)])
+    monkeypatch.setattr(RT, "cpu_flags", lambda: set())
+    f = bin_dir / "cr4gen-generic"
+    f.chmod(0o644)
+    real_access, real_chmod = os.access, os.chmod
+
+    def chmod(path, *a, **k):
+        if str(path) == str(f):
+            raise PermissionError("read-only install")
+        return real_chmod(path, *a, **k)
+
+    monkeypatch.setattr(RT.os, "chmod", chmod)
+    # a read-only install: the SDK copies the binary into the cache and runs the copy
+    exe = RT._runnable(str(f), str(tmp_path / "cache"), "generic")
+    assert exe != str(f) and real_access(exe, os.X_OK) and "_runtime" in exe
+
+
+def test_without_a_bundled_binary_it_falls_back_to_compiling_from_source(tmp_path, monkeypatch):
+    if not RT._compilers():
+        pytest.skip("no C compiler")
+    _fake_bundle(tmp_path, monkeypatch, [])                       # empty bundle = sdist or unusual platform
+    exe, compiled = RT.ensure_runtime(str(tmp_path / "cache"))
+    assert compiled and os.access(exe, os.X_OK) and RT.LAST["source"] == "compiled"
+    assert RT.ensure_runtime(str(tmp_path / "cache")) == (exe, False) and RT.LAST["source"] == "cache"
+
+
+def test_no_bundled_binary_and_no_compiler_gives_a_clear_error(tmp_path, monkeypatch):
+    _fake_bundle(tmp_path, monkeypatch, [])
+    monkeypatch.setattr(RT, "_compilers", lambda: [])
+    with pytest.raises(BuildError) as e:
+        RT.ensure_runtime(str(tmp_path / "cache"))
+    msg = str(e.value)
+    assert "No prebuilt App Builder runtime fits this platform" in msg and "gcc or clang" in msg and "MODCLUSTER_CR4GEN" in msg
+
+
+def test_env_override_beats_the_bundled_binary(tmp_path, monkeypatch):
+    _fake_bundle(tmp_path, monkeypatch, [("generic", [], True)])
+    mine = tmp_path / "mine"
+    mine.write_text("x")
+    monkeypatch.setenv("MODCLUSTER_CR4GEN", str(mine))
+    assert RT.ensure_runtime(str(tmp_path)) == (str(mine), False) and RT.LAST["source"] == "env"
+    monkeypatch.setenv("MODCLUSTER_CR4GEN", str(tmp_path / "missing"))
+    with pytest.raises(BuildError, match="does not exist"):
+        RT.ensure_runtime(str(tmp_path))

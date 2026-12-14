@@ -1,0 +1,127 @@
+name: wheels
+
+# Builds the pure-Python sdist and one platform wheel per OS/architecture. Each platform wheel bundles the precompiled cr4gen
+# runtime (py3-none-<platform>: one wheel serves every Python 3.9+), so users do not need gcc or clang.
+# Nothing here publishes anything. Publishing lives in publish-pypi.yml (manual dispatch only).
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wheels-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sdist:
+    name: sdist
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: python -m pip install build
+      - run: python -m build --sdist python --outdir dist
+      - name: The sdist must build and install on its own, as a pure-Python wheel with no bundled binary
+        run: |
+          python -m venv /tmp/v && /tmp/v/bin/pip install -q dist/*.tar.gz
+          /tmp/v/bin/python -c "import modcluster; from modcluster.builder import runtime as R; print(modcluster.__version__, 'bundled variants:', R.bundled_variants())"
+          tar tzf dist/*.tar.gz | grep -E "cr4gen.c|setup.py|mc_build_runtime.py"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sdist
+          path: dist/*.tar.gz
+
+  wheels:
+    name: wheel (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x86_64-manylinux, os: ubuntu-latest, build: "cp312-manylinux_x86_64" }
+          - { name: linux-x86_64-musllinux, os: ubuntu-latest, build: "cp312-musllinux_x86_64" }
+          - { name: linux-aarch64-manylinux, os: ubuntu-24.04-arm, build: "cp312-manylinux_aarch64" }
+          - { name: linux-aarch64-musllinux, os: ubuntu-24.04-arm, build: "cp312-musllinux_aarch64" }
+          - { name: macos-x86_64, os: macos-15-intel, build: "cp312-macosx_x86_64" }
+          - { name: macos-arm64, os: macos-15, build: "cp312-macosx_arm64" }
+          - { name: windows-x86_64, os: windows-2022, build: "cp312-win_amd64" }
+    steps:
+      - uses: actions/checkout@v7
+      - name: Visual Studio build tools on PATH (Windows)
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+      - name: Build the wheel (and test it inside the build environment)
+        uses: pypa/cibuildwheel@v4.4.0
+        with:
+          package-dir: python
+          output-dir: wheelhouse
+        env:
+          CIBW_BUILD: ${{ matrix.build }}
+      - name: Wheel size
+        shell: bash
+        run: |
+          ls -l wheelhouse
+          { echo "### ${{ matrix.name }}"; echo '```'; ls -l wheelhouse | awk 'NR>1 {print $5, $9}'; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wheels-${{ matrix.name }}
+          path: wheelhouse/*.whl
+
+  # Install a built wheel into a fresh venv on a clean runner with every compiler hidden, and make sure the runtime loads.
+  smoke:
+    name: no-compiler smoke (${{ matrix.name }})
+    needs: wheels
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: ubuntu-x86_64, os: ubuntu-latest }
+          - { name: ubuntu-aarch64, os: ubuntu-24.04-arm }
+          - { name: macos-arm64, os: macos-15 }
+          - { name: macos-x86_64, os: macos-15-intel }
+          - { name: windows-x86_64, os: windows-2022 }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.9"   # the oldest supported Python: the py3-none wheel must work there too
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: wheels-*
+          path: wheelhouse
+          merge-multiple: true
+      - name: Install the wheel in a fresh venv (no network, no sdist) and run the smoke test
+        shell: bash
+        run: |
+          python -m venv "$RUNNER_TEMP/smoke"
+          if [ -x "$RUNNER_TEMP/smoke/bin/python" ]; then PY="$RUNNER_TEMP/smoke/bin/python"; else PY="$RUNNER_TEMP/smoke/Scripts/python.exe"; fi
+          "$PY" -m pip install --no-index --find-links wheelhouse --only-binary=:all: modcluster
+          "$PY" -m pip show -f modcluster | grep -E "Version|cr4gen"
+          "$PY" python/tools/smoke_runtime.py
+
+  smoke-alpine:
+    name: no-compiler smoke (alpine / musllinux)
+    needs: wheels
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: wheels-linux-x86_64-musllinux
+          path: wheelhouse
+          merge-multiple: true
+      - name: Plain python:3.12-alpine has no gcc
+        run: |
+          docker run --rm -v "$PWD:/w" -w /w python:3.12-alpine sh -ec '
+            which gcc cc clang || echo "no C compiler in this image"
+            python -m venv /tmp/v && /tmp/v/bin/pip install --no-index --find-links wheelhouse --only-binary=:all: modcluster
+            /tmp/v/bin/python python/tools/smoke_runtime.py'

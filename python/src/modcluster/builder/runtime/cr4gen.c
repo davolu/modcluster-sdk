@@ -1,31 +1,51 @@
-// cr4gen: native CPU generation runtime (C, optional OpenMP and AVX-512) for 116M Mamba + identifier Copy-Head micro-specialists.
+// cr4gen: native CPU generation runtime (C, threaded, optional AVX-512) for 116M Mamba + identifier Copy-Head micro-specialists.
 // Weights stay packed int4 (group 64, fp16 scales) in RAM; the tied LM head reads the same packed embedding.
 // Recurrent state per layer (3-tap conv history + 1536 x 16 SSM state) makes every decode step O(1) in sequence length.
 // Portable build: AVX-512 + F16C fast paths when the compiler targets them, plain C otherwise (any 64-bit CPU,
-// including ARM). OpenMP is optional.
+// including ARM). Threads: a small built-in pool (pthreads, or Win32 threads on Windows), so the binary needs no OpenMP runtime.
 // Copy head: pointer attention over the last K=256 identifier-token positions (keys and hiddens cached), mixed with the LM
 // distribution by a learned gate. Greedy decoding.
 // Protocol (stdin, one request per line):
 //   G <max_new> <n> <id_1> ... <id_n>        -> "O <k> <ids...> <prefill_s> <decode_s>"   (stops at EOT=0)
 //   S <plen> <n> <id_1> ... <id_n>            -> "A <m> <argmax at positions plen-1 .. n-2>"  (teacher-forced parity)
 //   Q                                          -> exit; stderr gets a JSON line with peak RSS
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#define _CRT_SECURE_NO_WARNINGS
+#include <windows.h>
+#include <psapi.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
 #include <math.h>
 #include <time.h>
-#if defined(__AVX512F__) && defined(__F16C__)
+// AVX-512 fast path: needs AVX512F and F16C (MSVC has no __F16C__ macro but provides _cvtsh_ss with /arch:AVX512).
+#if defined(__AVX512F__) && (defined(__F16C__) || (defined(_MSC_VER) && !defined(__clang__)))
 #define MC_AVX512 1
 #include <immintrin.h>
 #endif
-#ifdef _OPENMP
-#include <omp.h>
+#if defined(_MSC_VER) && !defined(__clang__)
+#define MC_RESTRICT __restrict
 #else
-static inline int omp_get_thread_num(void) { return 0; }
-static inline void omp_set_num_threads(int n) { (void)n; }
+#define MC_RESTRICT restrict
 #endif
+// The variant name is only reported by --probe; the build script passes -DMC_VARIANT_NAME=avx512 (avx2, generic).
+#define MC_STR_(x) #x
+#define MC_STR(x) MC_STR_(x)
+#ifdef MC_VARIANT_NAME
+#define MC_VARIANT MC_STR(MC_VARIANT_NAME)
+#else
+#define MC_VARIANT "native"
+#endif
+#ifndef _WIN32
+#include <pthread.h>
+#endif
+#ifndef _WIN32
 #include <sys/resource.h>
+#endif
 
 #define V 32768
 #define DM 768
@@ -82,7 +102,119 @@ static inline float h2f(uint16_t h) {
 }
 static inline float softplusf(float v) { return v > 20.0f ? v : fmaxf(v, 0.0f) + log1pf(expf(-fabsf(v))); }
 #endif
+#ifdef _WIN32
+static double now(void) { LARGE_INTEGER f, t; QueryPerformanceFrequency(&f); QueryPerformanceCounter(&t); return (double)t.QuadPart / (double)f.QuadPart; }
+static void* mc_aligned_alloc(size_t align, size_t n) { return _aligned_malloc(n, align); }
+static double peak_rss_mb(void) { PROCESS_MEMORY_COUNTERS pmc; return GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof pmc) ? pmc.PeakWorkingSetSize / 1048576.0 : 0.0; }
+#else
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + 1e-9 * t.tv_nsec; }
+static void* mc_aligned_alloc(size_t align, size_t n) { void* p = NULL; return posix_memalign(&p, align, n) == 0 ? p : NULL; }
+static double peak_rss_mb(void) {
+    struct rusage ru; getrusage(RUSAGE_SELF, &ru);
+#ifdef __APPLE__
+    return ru.ru_maxrss / 1048576.0;   // macOS reports bytes, Linux reports KiB
+#else
+    return ru.ru_maxrss / 1024.0;
+#endif
+}
+#endif
+
+// ---- minimal thread pool: par_for(n, fn, ctx) runs fn(lo, hi, tid, ctx) on contiguous static chunks of [0, n) ----
+// Same schedule as "omp for schedule(static)": thread t gets [n*t/T, n*(t+1)/T). Workers spin briefly, then sleep on a condition variable.
+#ifdef _WIN32
+typedef CRITICAL_SECTION mc_mutex;
+typedef CONDITION_VARIABLE mc_cond;
+#define mc_lock(m) EnterCriticalSection(m)
+#define mc_unlock(m) LeaveCriticalSection(m)
+#define mc_wait(c, m) SleepConditionVariableCS(c, m, INFINITE)
+#define mc_broadcast(c) WakeAllConditionVariable(c)
+#define mc_signal(c) WakeConditionVariable(c)
+#define mc_relax() YieldProcessor()
+#else
+typedef pthread_mutex_t mc_mutex;
+typedef pthread_cond_t mc_cond;
+#define mc_lock(m) pthread_mutex_lock(m)
+#define mc_unlock(m) pthread_mutex_unlock(m)
+#define mc_wait(c, m) pthread_cond_wait(c, m)
+#define mc_broadcast(c) pthread_cond_broadcast(c)
+#define mc_signal(c) pthread_cond_signal(c)
+#if defined(__x86_64__) || defined(__i386__)
+#define mc_relax() __asm__ __volatile__("pause")
+#elif defined(__aarch64__)
+#define mc_relax() __asm__ __volatile__("yield")
+#else
+#define mc_relax() ((void)0)
+#endif
+#endif
+#ifndef MC_SPIN
+#define MC_SPIN 2000
+#endif
+typedef void (*par_fn)(int lo, int hi, int tid, void* ctx);
+static int g_nt = 1, g_n = 0;
+static par_fn g_fn;
+static void* g_ctx;
+static volatile int g_gen = 0, g_done = 0;
+static mc_mutex g_mu;
+static mc_cond g_cv_work, g_cv_done;
+static void run_chunk(int t) {
+    const int lo = (int)((long long)g_n * t / g_nt), hi = (int)((long long)g_n * (t + 1) / g_nt);
+    if (lo < hi) g_fn(lo, hi, t, g_ctx);
+}
+static void worker_loop(int t) {
+    int my = 0;
+    for (;;) {
+        for (int i = 0; i < MC_SPIN && g_gen == my; i++) mc_relax();
+        mc_lock(&g_mu);
+        while (g_gen == my) mc_wait(&g_cv_work, &g_mu);
+        my = g_gen;
+        mc_unlock(&g_mu);
+        run_chunk(t);
+        mc_lock(&g_mu);
+        if (++g_done == g_nt - 1) mc_signal(&g_cv_done);
+        mc_unlock(&g_mu);
+    }
+}
+#ifdef _WIN32
+static DWORD WINAPI worker_main(LPVOID arg) { worker_loop((int)(intptr_t)arg); return 0; }
+#else
+static void* worker_main(void* arg) { worker_loop((int)(intptr_t)arg); return NULL; }
+#endif
+static void pool_start(int nt) {
+    if (nt < 1) nt = 1;
+    if (nt > 256) nt = 256;
+    g_nt = nt;
+#ifdef _WIN32
+    InitializeCriticalSection(&g_mu); InitializeConditionVariable(&g_cv_work); InitializeConditionVariable(&g_cv_done);
+#else
+    pthread_mutex_init(&g_mu, NULL); pthread_cond_init(&g_cv_work, NULL); pthread_cond_init(&g_cv_done, NULL);
+#endif
+    int started = 1;
+    for (int t = 1; t < nt; t++) {
+#ifdef _WIN32
+        HANDLE h = CreateThread(NULL, 0, worker_main, (LPVOID)(intptr_t)t, 0, NULL);
+        if (!h) break;
+        CloseHandle(h);
+#else
+        pthread_t th;
+        if (pthread_create(&th, NULL, worker_main, (void*)(intptr_t)t) != 0) break;
+        pthread_detach(th);
+#endif
+        started++;
+    }
+    if (started != nt) { fprintf(stderr, "could not start %d threads\n", nt); exit(1); }
+}
+static void par_for(int n, par_fn fn, void* ctx) {
+    if (g_nt <= 1) { fn(0, n, 0, ctx); return; }
+    mc_lock(&g_mu);
+    g_fn = fn; g_ctx = ctx; g_n = n; g_done = 0; g_gen++;
+    mc_broadcast(&g_cv_work);
+    mc_unlock(&g_mu);
+    run_chunk(0);
+    for (int i = 0; i < MC_SPIN && g_done < g_nt - 1; i++) mc_relax();
+    mc_lock(&g_mu);
+    while (g_done < g_nt - 1) mc_wait(&g_cv_done, &g_mu);
+    mc_unlock(&g_mu);
+}
 
 typedef struct { int rows, cols, pcols; const uint8_t* q; const uint16_t* s; } Q4;
 typedef struct { float *norm, *convw, *convb, *dtb, *A, *D; Q4 in_proj, x_proj, dt_proj, out_proj; } Layer;
@@ -120,7 +252,7 @@ static void load(Model* m, const char* path) {
     if (memcmp(m->blob + cur, "END!", 4)) { fprintf(stderr, "bad layout at %zu\n", cur); exit(1); }
 }
 #ifdef MC_AVX512
-static inline void unpack_tile(const Q4* w, int o0, float* restrict wt) {
+static inline void unpack_tile(const Q4* w, int o0, float* MC_RESTRICT wt) {
     const int rb = w->pcols / 2, ng = w->pcols / G;
     const __m512i ridx = _mm512_mullo_epi32(_mm512_setr_epi32(0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15), _mm512_set1_epi32(rb));
     const __m512i sidx = _mm512_mullo_epi32(_mm512_setr_epi32(0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15), _mm512_set1_epi32(ng * 2));
@@ -141,7 +273,7 @@ static inline void unpack_tile(const Q4* w, int o0, float* restrict wt) {
     }
 }
 #else
-static inline void unpack_tile(const Q4* w, int o0, float* restrict wt) {
+static inline void unpack_tile(const Q4* w, int o0, float* MC_RESTRICT wt) {
     const int rb = w->pcols / 2, ng = w->pcols / G;
     for (int r = 0; r < 16; r++) {
         const uint8_t* row = w->q + (size_t)(o0 + r) * rb; const uint16_t* sc = w->s + (size_t)(o0 + r) * ng;
@@ -206,14 +338,14 @@ static inline void tile_body(const float* X, int L, int ldx, const Q4* w, const 
     for (; t < L; t++) micro1(X + (size_t)t * ldx, ldx, w->cols, buf, bb, Y + (size_t)t * ldy + o0, ldy);
 }
 static float* tbuf[256];
+typedef struct { const float* X; int L, ldx; const Q4* w; const float* bias; float* Y; int ldy; } LinCtx;
+static void linear_chunk(int lo, int hi, int tid, void* p) {
+    const LinCtx* a = (const LinCtx*)p; float* buf = tbuf[tid];
+    for (int tile = lo; tile < hi; tile++) tile_body(a->X, a->L, a->ldx, a->w, a->bias, a->Y, a->ldy, tile, buf);
+}
 static void linear(const float* X, int L, int ldx, const Q4* w, const float* bias, float* Y, int ldy) {
-    const int ntile = w->rows / 16;
-    #pragma omp parallel
-    {
-        float* buf = tbuf[omp_get_thread_num()];
-        #pragma omp for schedule(static)
-        for (int tile = 0; tile < ntile; tile++) tile_body(X, L, ldx, w, bias, Y, ldy, tile, buf);
-    }
+    LinCtx a = { X, L, ldx, w, bias, Y, ldy };
+    par_for(w->rows / 16, linear_chunk, &a);
 }
 static inline void rmsnorm(const float* x, const float* w, float* y) {
     double ss = 0; for (int i = 0; i < DM; i++) ss += (double)x[i] * x[i];
@@ -260,6 +392,26 @@ static void scan_block(const Layer* l, Work* w, float* hs, int L, int c0) {
     }
 }
 #endif
+typedef struct { const Layer* l; Work* w; const float* cs; int L; } ConvCtx;
+static void conv_chunk(int lo, int hi, int tid, void* p) {
+    const ConvCtx* a = (const ConvCtx*)p; const Layer* l = a->l; Work* w = a->w; const float* cs = a->cs; (void)tid;
+    for (int c = lo; c < hi; c++) {
+        for (int t = 0; t < a->L; t++) {
+            float acc = l->convb[c];
+            for (int j = 0; j < 4; j++) {
+                int tt = t - 3 + j;
+                float v = tt >= 0 ? w->xz[(size_t)tt * 2 * DI + c] : cs[(3 + tt) * DI + c];
+                acc += l->convw[c * 4 + j] * v;
+            }
+            w->xc[(size_t)t * DI + c] = acc / (1.0f + expf(-acc));
+        }
+    }
+}
+typedef struct { const Layer* l; Work* w; float* hs; int L; } ScanCtx;
+static void scan_chunk(int lo, int hi, int tid, void* p) {
+    const ScanCtx* a = (const ScanCtx*)p; (void)tid;
+    for (int cb = lo; cb < hi; cb++) scan_block(a->l, a->w, a->hs, a->L, cb * 16);
+}
 // run L (<= CH) tokens from state st; writes final-normed hidden for each token into hout[t*DM]
 static void forward(const Model* m, const int* ids, int L, State* st, Work* w, float* hout) {
     const int eng = DM / G;
@@ -271,18 +423,7 @@ static void forward(const Model* m, const int* ids, int L, State* st, Work* w, f
         const Layer* l = &m->L[li]; float* cs = st->conv[li];
         for (int t = 0; t < L; t++) rmsnorm(&w->x[(size_t)t * DM], l->norm, &w->hn[(size_t)t * DM]);
         linear(w->hn, L, DM, &l->in_proj, NULL, w->xz, 2 * DI);
-        #pragma omp parallel for schedule(static)
-        for (int c = 0; c < DI; c++) {
-            for (int t = 0; t < L; t++) {
-                float a = l->convb[c];
-                for (int j = 0; j < 4; j++) {
-                    int tt = t - 3 + j;
-                    float v = tt >= 0 ? w->xz[(size_t)tt * 2 * DI + c] : cs[(3 + tt) * DI + c];
-                    a += l->convw[c * 4 + j] * v;
-                }
-                w->xc[(size_t)t * DI + c] = a / (1.0f + expf(-a));
-            }
-        }
+        { ConvCtx cc = { l, w, cs, L }; par_for(DI, conv_chunk, &cc); }
         // update conv history with the last 3 pre-conv inputs
         float tmp[3 * DI];
         for (int j = 0; j < 3; j++) {
@@ -297,8 +438,7 @@ static void forward(const Model* m, const int* ids, int L, State* st, Work* w, f
 #else
         for (size_t i = 0; i < (size_t)L * DI; i++) w->dl[i] = softplusf(w->dl[i]);
 #endif
-        #pragma omp parallel for schedule(static)
-        for (int cb = 0; cb < DI / 16; cb++) scan_block(l, w, st->h[li], L, cb * 16);
+        { ScanCtx sc = { l, w, st->h[li], L }; par_for(DI / 16, scan_chunk, &sc); }
         linear(w->y, L, DI, &l->out_proj, NULL, w->hn, DM);
         for (size_t i = 0; i < (size_t)L * DM; i++) w->x[i] += w->hn[i];
     }
@@ -345,10 +485,25 @@ static void feed(const Model* m, const int* ids, int n, State* st, Work* w, Cach
         memcpy(hlast, &hbuf[(size_t)(L - 1) * DM], DM * 4);
     }
 }
+// "cr4gen --probe": run a few of this build's own vector instructions, print the variant and exit 0. The SDK runs it once to
+// make sure a prebuilt variant (avx512, avx2) really works on this CPU before using it; a crash or non-zero exit means "skip it".
+static int probe(void) {
+    volatile float acc = 0.0f;
+#ifdef MC_AVX512
+    __m512 v = _mm512_set1_ps(0.5f); v = vsilu(vsoftplus(v)); acc += _mm512_reduce_add_ps(v) + h2f(0x3c00);
+#else
+    float buf[64]; for (int i = 0; i < 64; i++) buf[i] = (float)i * 0.25f; for (int r = 0; r < 4; r++) for (int i = 0; i < 64; i++) buf[i] = buf[i] * 0.5f + h2f(0x3c00);
+    for (int i = 0; i < 64; i++) acc += buf[i];
+#endif
+    if (acc != acc) return 4;
+    printf("cr4gen-probe ok %s\n", MC_VARIANT); fflush(stdout);
+    return 0;
+}
 int main(int argc, char** argv) {
+    if (argc == 2 && !strcmp(argv[1], "--probe")) return probe();
     if (argc < 4) { fprintf(stderr, "usage: cr4gen MODEL.cr4g IDENT_MASK.u8 THREADS\n"); return 1; }
-    omp_set_num_threads(atoi(argv[3]));
-    for (int i = 0; i < 256; i++) tbuf[i] = aligned_alloc(64, sizeof(float) * DI * 16);
+    pool_start(atoi(argv[3]));
+    for (int i = 0; i < 256; i++) tbuf[i] = (float*)mc_aligned_alloc(64, sizeof(float) * DI * 16);
     double T0 = now(); Model m; load(&m, argv[1]);
     { FILE* f = fopen(argv[2], "rb"); ident = malloc(V); if (fread(ident, 1, V, f) != V) return 1; fclose(f); }
     fprintf(stderr, "{\"loaded\": true, \"load_s\": %.3f, \"model_file_MB\": %.1f}\n", now() - T0, m.nblob / 1e6); fflush(stderr);
@@ -374,7 +529,6 @@ int main(int argc, char** argv) {
             printf("A %d", k); for (int i = 0; i < k; i++) printf(" %d", out[i]); printf("\n"); fflush(stdout);
         }
     }
-    struct rusage ru; getrusage(RUSAGE_SELF, &ru);
-    fprintf(stderr, "{\"peak_rss_MB\": %.1f}\n", ru.ru_maxrss / 1024.0);
+    fprintf(stderr, "{\"peak_rss_MB\": %.1f}\n", peak_rss_mb());
     return 0;
 }
