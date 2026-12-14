@@ -27,9 +27,11 @@ Weights you already have can be passed with `ModCluster(local_paths={...})`, `--
 
 ### Build a full Next.js app locally: `build_app`
 
-The Next.js App Builder turns a plain-English prompt into a working Next.js + Prisma + SQLite app on your own machine. Nine specialist AI models run one at a time: `nextjs/spec-planner` or `nextjs/spec-extractor` plans the app, then `nextjs/data-builder`, `nextjs/api-builder`, `nextjs/auth-builder`, `nextjs/pages-builder` and `nextjs/ui-builder` write the code. The project is then checked with `prisma validate`, `prisma generate`, `prisma db push`, a seed, `tsc` and `next build`, and `nextjs/build-fixer` patches any compiler error and retries. `nextjs/diff-patcher` is downloaded with the others for follow-up edits.
+The Next.js App Builder turns a plain-English prompt into a working Next.js + Prisma + SQLite app on your own machine. The 9 tiny specialist models run one at a time: `nextjs/spec-planner` or `nextjs/spec-extractor` plans the app, then `nextjs/data-builder`, `nextjs/api-builder`, `nextjs/auth-builder`, `nextjs/pages-builder` and `nextjs/ui-builder` write the code. The project is then checked with `prisma validate`, `prisma generate`, `prisma db push`, a seed, `tsc` and `next build`, and `nextjs/build-fixer` patches any compiler error and retries. `nextjs/diff-patcher` is downloaded with the others for follow-up edits.
 
 Requirements: Python 3.9+, Node.js 18.18+ with npm, and a C compiler (gcc or clang) to build the small native runtime once.
+
+Disk: the 9 tiny specialist models are about 63 MB each, about 570 MB in total (downloaded once into the cache).
 
 **1. Install and set your API key** (get one at https://modcluster.com/dashboard):
 
@@ -92,7 +94,7 @@ modcluster build "A gym workout log" --out ./gym --json
 import os
 import modcluster as mc
 
-os.environ.setdefault("MODCLUSTER_API_KEY", "mc_live_...")   # only needed until the 9 models are cached
+os.environ.setdefault("MODCLUSTER_API_KEY", "mc_live_...")   # only needed until the 9 tiny specialist models are cached
 
 def on_event(ev):
     if ev["type"] == "step" and ev["status"] in ("done", "cached", "error"):
@@ -127,7 +129,7 @@ verify next_build done 14316
 True 29 files in 210.42 s
 ```
 
-**Caching.** The first build downloads the 9 models (about 570 MB, sha256 checked) into ``/.cache/modcluster/nextjs/<name>/` through `POST /api/v1/models/download` with your API key, compiles the runtime into ``/.cache/modcluster/nextjs/_runtime/` and runs `npm ci` once for the Next.js template in ``/.cache/modcluster/nextjs/_template-*/`. Every later build runs offline: pass `offline=True` (CLI: `--offline`, or `MODCLUSTER_OFFLINE=1`) to make sure nothing is downloaded. Change the location with `cache_dir=` or `MODCLUSTER_CACHE`. Generated apps link to the shared template `node_modules`; run `npm install` inside an app to make it standalone.
+**Caching.** The first build downloads the 9 tiny specialist models (about 570 MB, sha256 checked) into ``/.cache/modcluster/nextjs/<name>/` through `POST /api/v1/models/download` with your API key, compiles the runtime into ``/.cache/modcluster/nextjs/_runtime/` and runs `npm ci` once for the Next.js template in ``/.cache/modcluster/nextjs/_template-*/`. Every later build runs offline: pass `offline=True` (CLI: `--offline`, or `MODCLUSTER_OFFLINE=1`) to make sure nothing is downloaded. Change the location with `cache_dir=` or `MODCLUSTER_CACHE`. Generated apps link to the shared template `node_modules`; run `npm install` inside an app to make it standalone.
 
 **Options.** `build_app(prompt, out_dir, on_event=None, threads=None, max_fix=4, overwrite=False)`. `out_dir` must be new or empty unless `overwrite=True` (CLI: `--force`). The runtime uses AVX-512 when the CPU has it and portable C everywhere else (about 3x slower). Set `MODCLUSTER_CR4GEN` to use your own cr4gen binary.
 
