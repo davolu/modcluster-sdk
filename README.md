@@ -188,3 +188,31 @@ Tests that use real ModCluster weights run when the weights are on the machine a
 - **Model weights** (downloaded from Hugging Face): the **ModCluster Community License**, published with each model. The weights are not part of this repository.
 
 "ModCluster" is a trademark of David Oluyale; the Apache 2.0 license does not grant trademark rights.
+
+## Private Support workspaces (your own help docs)
+
+Workspaces live on modcluster.com, so these helpers use the hosted API and need `MODCLUSTER_API_KEY`.
+
+```python
+import os
+import modcluster as mc
+
+os.environ["MODCLUSTER_API_KEY"] = "mc_live_..."  # free key at https://modcluster.com/dashboard/keys
+support = mc.support()
+ws = support.create_workspace("IronPeak Gym")
+support.add_text(ws["id"], "There is a one-time joining fee of $15 for every new member.", name="Membership FAQ")
+# support.upload_file(ws["id"], "faq.pdf") or support.add_url(ws["id"], "https://example.com/faq", max_pages=3)
+result = mc.run("support/policy-grounder", "Is there a joining fee?", workspace=ws["id"])
+print(result["reply"])
+```
+
+```ts
+import { ModCluster } from "modcluster";
+
+const cluster = new ModCluster({ apiKey: process.env.MODCLUSTER_API_KEY });
+const support = cluster.support();
+const ws = await support.createWorkspace("IronPeak Gym");
+await support.addText(ws.id, "There is a one-time joining fee of $15 for every new member.", "Membership FAQ");
+const result = await cluster.run("support/policy-grounder", "Is there a joining fee?", { workspace: ws.id });
+console.log(result.reply);
+```
