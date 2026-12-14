@@ -3,7 +3,7 @@ import type { RegistryData } from "./types.js";
 
 export const REGISTRY_DATA: RegistryData = {
   "schema_version": 1,
-  "generated": "2026-12-13",
+  "generated": "2026-12-14",
   "status_legend": {
     "ready": "weights are public on Hugging Face under Apache-2.0 and download on first use, with no API key. local_runtime=false means this SDK version has no local runtime for the published files yet: run the model on the hosted API (MODCLUSTER_API_KEY) or download the files with \"modcluster pull\"",
     "private": "trained weights exist but are not published; run them on the hosted API with MODCLUSTER_API_KEY, or offline with a local path",
@@ -2420,6 +2420,96 @@ export const REGISTRY_DATA: RegistryData = {
       "name": "youtube-packager",
       "sha256": {
         "content-youtube-packager_rwkv7_q4_0.gguf": "b141b7656fcdd0398e40fcd90e06f5da6f91fdcbc303d32f282f5cfcdccca16b",
+        "rwkv_vocab_v20230424.txt": "e6dee3d4e31b4d5c40ac99508ac6c701ceef4bed681bf2167ce9a908552bca89"
+      },
+      "local_runtime": false
+    },
+    {
+      "id": "content/chat",
+      "suite": "content",
+      "name": "chat",
+      "task": "Multi-turn chat and JSON tool calling",
+      "architecture": "RWKV-7 (191M params), QAT matched to llama.cpp Q4_0",
+      "backend": "custom",
+      "format": "GGUF Q4_0 (served by llama.cpp)",
+      "size_mb": 119.57,
+      "status": "ready",
+      "files": [
+        "content-chat_rwkv7_q4_0.gguf",
+        "rwkv_vocab_v20230424.txt"
+      ],
+      "config": {},
+      "hf": {
+        "repo": "davolu/modcluster-content-chat",
+        "revision": "9ff14cc0df6d2be2708abaea478e86f9edd609eb",
+        "files": {
+          "content-chat_rwkv7_q4_0.gguf": {
+            "repo": "davolu/modcluster-content-chat",
+            "path": "content-chat_rwkv7_q4_0.gguf",
+            "revision": "9ff14cc0df6d2be2708abaea478e86f9edd609eb"
+          },
+          "rwkv_vocab_v20230424.txt": {
+            "repo": "davolu/modcluster-content-chat",
+            "path": "rwkv_vocab_v20230424.txt",
+            "revision": "9ff14cc0df6d2be2708abaea478e86f9edd609eb"
+          }
+        }
+      },
+      "notes": "Part of the modcluster.com Content Generation Suite. Weights are public on Hugging Face under Apache-2.0. Run it on the hosted API (MODCLUSTER_API_KEY), or download the GGUF with 'modcluster pull content/chat' and serve it with llama.cpp (prompt format: chat_format.py in the Hugging Face repo). Small model: it can state wrong facts; validate tool-call arguments before running a tool.",
+      "input_format": "string message, or JSON {messages: [{role: system|user|assistant|tool, content, tool_call?}], tools?: [{name, description, parameters}], max_tokens <= 300, temperature}",
+      "example_input": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "What is the weather like in Lagos right now? Use celsius."
+          }
+        ],
+        "tools": [
+          {
+            "name": "get_weather",
+            "description": "Get current weather for a city",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "city": {
+                  "type": "string"
+                },
+                "unit": {
+                  "type": "string",
+                  "enum": [
+                    "celsius",
+                    "fahrenheit"
+                  ]
+                }
+              },
+              "required": [
+                "city"
+              ]
+            }
+          }
+        ]
+      },
+      "output_format": "JSON {model, reply, tool_call: {name, arguments} | null, raw, usage}",
+      "example_output": {
+        "model": "content/chat",
+        "reply": null,
+        "tool_call": {
+          "name": "get_weather",
+          "arguments": {
+            "city": "Lagos",
+            "unit": "Celsius"
+          }
+        },
+        "raw": "<tool_call>{\"name\":\"get_weather\",\"arguments\":{\"city\":\"Lagos\",\"unit\":\"Celsius\"}}</tool_call>",
+        "usage": {
+          "prompt_tokens": 148,
+          "gen_tokens": 31,
+          "latency_s": 0.256,
+          "tok_per_s": 322.7
+        }
+      },
+      "sha256": {
+        "content-chat_rwkv7_q4_0.gguf": "930248263f6737975a1809b31a45c64df5e562f300381dc727cd86c49d1f25d5",
         "rwkv_vocab_v20230424.txt": "e6dee3d4e31b4d5c40ac99508ac6c701ceef4bed681bf2167ce9a908552bca89"
       },
       "local_runtime": false
@@ -5518,6 +5608,123 @@ export const REGISTRY_DATA: RegistryData = {
         "vcrop.int8.onnx": "de25add1fc7fb098fdfc5cd7b0fae39166c76c9ff04f5070b5e41bf519b64332"
       },
       "local_runtime": false
+    },
+    {
+      "id": "video/ffmpeg-scripts",
+      "suite": "video",
+      "name": "ffmpeg-scripts",
+      "task": "Plain-English video and audio edits to a step-by-step FFmpeg script, with follow-ups",
+      "architecture": "116M Mamba + identifier Copy-Head, int4 (group 64), cr4gen runtime",
+      "backend": "custom",
+      "format": "int4 .cr4g (cr4gen runtime)",
+      "size_mb": 63.44,
+      "status": "ready",
+      "files": [
+        "ffmpeg_scripts_int4g64.cr4g",
+        "tokenizer.json",
+        "ident_mask.u8"
+      ],
+      "config": {},
+      "hf": {
+        "repo": "davolu/modcluster-ffmpeg-scripts",
+        "revision": "801e1e5262ba3cf17fa27dfb2dacdf1dc3a94a84",
+        "files": {
+          "ffmpeg_scripts_int4g64.cr4g": {
+            "repo": "davolu/modcluster-ffmpeg-scripts",
+            "path": "ffmpeg_scripts_int4g64.cr4g",
+            "revision": "801e1e5262ba3cf17fa27dfb2dacdf1dc3a94a84"
+          },
+          "tokenizer.json": {
+            "repo": "davolu/modcluster-ffmpeg-scripts",
+            "path": "tokenizer.json",
+            "revision": "801e1e5262ba3cf17fa27dfb2dacdf1dc3a94a84"
+          },
+          "ident_mask.u8": {
+            "repo": "davolu/modcluster-ffmpeg-scripts",
+            "path": "ident_mask.u8",
+            "revision": "801e1e5262ba3cf17fa27dfb2dacdf1dc3a94a84"
+          }
+        }
+      },
+      "notes": "Part of the modcluster.com Video Suite. Weights are public on Hugging Face under Apache-2.0. The hosted API (MODCLUSTER_API_KEY) is optional. Local mode runs on the bundled cr4gen runtime and needs the tokenizers package. Held-out (400 synthetic requests): 94.0% of scripts run without errors, 86.8% pass the output property check, 89.3% of follow-ups pass, 67.9% of requests with 3+ operations pass. The script is checked but never executed by the SDK; read it before you run it.",
+      "input_format": "request string, or JSON {request, files: [name | path | {name, kind: video|audio|image, duration_s, width, height, fps, has_audio, size_mb}], previous?: {request, output}, max_new_tokens <= 900}",
+      "example_input": {
+        "request": "cut lecture.mp4 from 0:05 to 0:25 and add logo.png in the bottom-right corner",
+        "files": [
+          {
+            "name": "lecture.mp4",
+            "kind": "video",
+            "duration_s": 40,
+            "width": 1280,
+            "height": 720,
+            "fps": 30,
+            "has_audio": true,
+            "size_mb": 7.6
+          },
+          {
+            "name": "logo.png",
+            "kind": "image",
+            "width": 200,
+            "height": 80
+          }
+        ]
+      },
+      "output_format": "JSON {model, script, commands, output_file, checks: {safe, error}, usage}",
+      "example_output": {
+        "model": "video/ffmpeg-scripts",
+        "script": "import subprocess\n\ndef run(cmd):\n    print(\"Running:\", \" \".join(cmd))\n    subprocess.run(cmd, check=True)\n\n# Step 1: cut the section from 0:05 to 0:25 (stream copy, no quality loss)\nrun([\n    \"ffmpeg\", \"-y\", \"-ss\", \"0:05\", \"-to\", \"0:25\", \"-i\", \"lecture.mp4\", \"-c\", \"copy\",\n    \"step1_trimmed.mp4\",\n])\n\n# Step 2: overlay logo.png in the bottom-right (20px margin)\nrun([\n    \"ffmpeg\", \"-y\", \"-i\", \"step1_trimmed.mp4\", \"-i\", \"logo.png\", \"-filter_complex\",\n    \"[0:v][1:v]overlay=W-w-20:H-h-20\", \"-c:v\", \"libx264\", \"-crf\", \"23\", \"-preset\", \"veryfast\",\n    \"-c:a\", \"copy\", \"lecture_watermarked.mp4\",\n])\n\nprint(\"Done: lecture_watermarked.mp4\")\n",
+        "commands": [
+          [
+            "ffmpeg",
+            "-y",
+            "-ss",
+            "0:05",
+            "-to",
+            "0:25",
+            "-i",
+            "lecture.mp4",
+            "-c",
+            "copy",
+            "step1_trimmed.mp4"
+          ],
+          [
+            "ffmpeg",
+            "-y",
+            "-i",
+            "step1_trimmed.mp4",
+            "-i",
+            "logo.png",
+            "-filter_complex",
+            "[0:v][1:v]overlay=W-w-20:H-h-20",
+            "-c:v",
+            "libx264",
+            "-crf",
+            "23",
+            "-preset",
+            "veryfast",
+            "-c:a",
+            "copy",
+            "lecture_watermarked.mp4"
+          ]
+        ],
+        "output_file": "lecture_watermarked.mp4",
+        "checks": {
+          "safe": true,
+          "error": null
+        },
+        "usage": {
+          "prompt_tokens": 76,
+          "new_tokens": 242,
+          "latency_s": 3.008,
+          "tok_per_s": 83.7
+        }
+      },
+      "sha256": {
+        "ffmpeg_scripts_int4g64.cr4g": "48a6777211ab84073584b2a91f9d6fa8cecf65cb1e5bb86b4d7fb85d0558ef2b",
+        "tokenizer.json": "06b2dc53773abc689befac1f21e5262e1f9349ab48c09fe2b3c761b3cf14a443",
+        "ident_mask.u8": "39a68c0bc5f7323937b57ead85ad091b540bb667553c1ffc154e4a24bcecb364"
+      },
+      "local_runtime": true
     }
   ]
 };

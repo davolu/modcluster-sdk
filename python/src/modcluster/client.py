@@ -10,7 +10,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence
 from ._json import to_jsonable
 from .api import hosted_run
 from .auth import resolve_api_key, resolve_base_url
-from .backends import BACKENDS, Backend, CallableBackend
+from .backends import BACKENDS, MODEL_BACKENDS, Backend, CallableBackend
 from .cache import DEFAULT_CACHE_DIR, WeightCache, hosted_only_error
 from .errors import AuthenticationError, MemoryBudgetError, UnknownModelError
 from .registry import Registry
@@ -215,14 +215,15 @@ class ModCluster:
             c = self._custom[model_id]
             return CallableBackend(c["spec"], c["fn"], c["bytes"])
         spec = self.registry.get(model_id)
-        if spec["backend"] not in BACKENDS:
-            raise UnknownModelError("%s uses backend %r which is not installed" % (model_id, spec["backend"]))
-        key = self._resolved_api_key()
         if self._no_local_runtime(spec, model_id):
             raise hosted_only_error(spec)
+        backend_cls = MODEL_BACKENDS.get(model_id) or BACKENDS.get(spec["backend"])
+        if backend_cls is None:
+            raise UnknownModelError("%s uses backend %r which is not installed" % (model_id, spec["backend"]))
+        key = self._resolved_api_key()
         paths = self.cache.resolve(spec, self._local.get(model_id), api_key=key, base_url=self._resolved_base_url(),
                                    authenticated=mode == "local" and bool(key))
-        return BACKENDS[spec["backend"]](spec, paths, self.threads)
+        return backend_cls(spec, paths, self.threads)
 
     def load(self, model_id: str, mode: Optional[str] = None) -> Backend:
         with self._lock:
