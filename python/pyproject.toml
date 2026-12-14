@@ -48,7 +48,7 @@ modcluster = ["data/models.json", "builder/runtime/cr4gen.c", "builder/runtime/b
 build-frontend = "build"
 environment = { MODCLUSTER_BUILD_RUNTIME = "1" }
 test-requires = "pytest"
-test-command = "python {project}/tools/smoke_runtime.py && python -m pytest -q {project}/tests/test_runtime_bundled.py"
+test-command = "python {package}/tools/smoke_runtime.py && python -m pytest -q {package}/tests/test_runtime_bundled.py"
 
 [tool.cibuildwheel.macos]
 environment = { MODCLUSTER_BUILD_RUNTIME = "1", MACOSX_DEPLOYMENT_TARGET = "11.0" }

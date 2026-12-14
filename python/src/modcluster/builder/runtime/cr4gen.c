@@ -61,7 +61,11 @@
 #define MAXSEQ 8192
 
 #ifdef MC_AVX512
+#if defined(_MSC_VER) && !defined(__clang__)
+static inline float h2f(uint16_t h) { return _mm_cvtss_f32(_mm_cvtph_ps(_mm_cvtsi32_si128((int)h))); }   // MSVC has no _cvtsh_ss
+#else
 static inline float h2f(uint16_t h) { return _cvtsh_ss(h); }
+#endif
 static inline __m512 vexp(__m512 x) {
     x = _mm512_min_ps(_mm512_max_ps(x, _mm512_set1_ps(-87.0f)), _mm512_set1_ps(88.0f));
     __m512 n = _mm512_roundscale_ps(_mm512_mul_ps(x, _mm512_set1_ps(1.44269504089f)), _MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC);
