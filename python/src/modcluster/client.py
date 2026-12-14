@@ -5,7 +5,7 @@ import threading
 import time
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any, Callable, Dict, List, Optional, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Sequence
 
 from ._json import to_jsonable
 from .api import hosted_run
@@ -19,6 +19,10 @@ MODES = ("auto", "hosted", "local")
 
 StopIf = Callable[[str, Any], bool]
 _MB = 1024 * 1024
+
+
+if TYPE_CHECKING:
+    from .support import SupportWorkspaces
 
 
 class Pipeline:
@@ -101,6 +105,11 @@ class ModCluster:
 
     def _resolved_base_url(self) -> str:
         return resolve_base_url(self._base_url)
+
+    def support(self) -> "SupportWorkspaces":
+        """Private Support workspaces (your own help docs) on modcluster.com. Hosted only, needs an API key."""
+        from .support import SupportWorkspaces
+        return SupportWorkspaces(self._resolved_api_key() or "", self._resolved_base_url())
 
     # catalog
     def list_models(self, suite: Optional[str] = None, status: Optional[str] = None) -> List[Dict[str, Any]]:

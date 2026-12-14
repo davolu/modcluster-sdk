@@ -1,4 +1,5 @@
 import { DEFAULT_BASE_URL, hostedRun } from "./api.js";
+import { SupportWorkspaces } from "./support.js";
 import { AuthenticationError, BackendUnavailableError, ModelNotAvailableError, UnknownModelError } from "./errors.js";
 import { LruMemory } from "./lru.js";
 import { OnnxBackend } from "./onnx.js";
@@ -61,6 +62,11 @@ export abstract class ModClusterBase {
 
   resolveBaseUrl(): string {
     return (this.options.baseUrl || this.envValue("MODCLUSTER_BASE_URL") || DEFAULT_BASE_URL).replace(/\/+$/, "");
+  }
+
+  /** Private Support workspaces (your own help docs) on modcluster.com. Hosted only, needs an API key. */
+  support(): SupportWorkspaces {
+    return new SupportWorkspaces(this.resolveApiKey(), this.resolveBaseUrl(), this.fetchImpl());
   }
 
   protected fetchImpl(): typeof fetch {

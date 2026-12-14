@@ -14,6 +14,7 @@ from .client import ModCluster, Pipeline, StopIf
 from .errors import (AuthenticationError, BackendUnavailableError, MemoryBudgetError, ModClusterAPIError,
                      ModClusterError, ModelNotAvailableError, UnknownModelError)
 from .registry import Registry
+from .support import SupportWorkspaces
 
 _default: Optional[ModCluster] = None
 _default_lock = threading.Lock()
@@ -55,6 +56,11 @@ def clear_cache(model_id: Optional[str] = None) -> None:
     default_client().clear_cache(model_id)
 
 
+def support():
+    """Private Support workspaces on modcluster.com: create a workspace, add docs, chat with them."""
+    return default_client().support()
+
+
 def login(api_key: str) -> str:
     """Save an API key to ~/.modcluster/credentials.json (mode 0600)."""
     return save_credentials(api_key)
@@ -66,5 +72,5 @@ def logout() -> bool:
 
 
 __all__ = ["ModCluster", "Pipeline", "Registry", "run", "run_many", "pipeline", "list_models", "pull", "info", "clear_cache",
-           "default_client", "login", "logout", "ModClusterError", "UnknownModelError", "ModelNotAvailableError",
+           "default_client", "support", "SupportWorkspaces", "login", "logout", "ModClusterError", "UnknownModelError", "ModelNotAvailableError",
            "MemoryBudgetError", "BackendUnavailableError", "AuthenticationError", "ModClusterAPIError", "__version__"]

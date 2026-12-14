@@ -10,6 +10,7 @@ export * from "./types.js";
 export { Registry } from "./registry.js";
 export { LruMemory } from "./lru.js";
 export { Pipeline } from "./pipeline.js";
+export { SupportWorkspaces } from "./support.js";
 export { ModClusterHttp } from "./http.js";
 export { parseCr4Header } from "./cr4.js";
 export type { Cr4Header } from "./cr4.js";
