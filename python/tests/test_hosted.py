@@ -121,7 +121,7 @@ def test_auto_with_api_key_calls_hosted_run(api, tmp_path, monkeypatch):
     posts = _posts(api, "/api/v1/run")
     assert len(posts) == 1
     assert posts[0]["authorization"] == "Bearer env-key"
-    assert posts[0]["user_agent"] == "modcluster-sdk/0.2.1"
+    assert posts[0]["user_agent"] == "modcluster-sdk/0.2.2"
     assert posts[0]["content_type"] == "application/json"
     assert posts[0]["body"]["model"] == "code-review/python-secrets"
     assert _posts(api, "/api/v1/models/download") == []
@@ -180,7 +180,7 @@ def test_local_mode_downloads_verifies_and_runs(api, tmp_path, monkeypatch):
     assert len(download) == 1
     assert download[0]["authorization"] == "Bearer download-key"
     assert download[0]["body"] == {"model": "code-review/python-secrets"}
-    assert download[0]["user_agent"] == "modcluster-sdk/0.2.1"
+    assert download[0]["user_agent"] == "modcluster-sdk/0.2.2"
     gets = [c for c in api.calls if c["method"] == "GET"]
     assert len(gets) == 1 and gets[0]["authorization"] is None
     mc.unload("code-review/python-secrets")
