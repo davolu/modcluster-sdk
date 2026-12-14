@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ModCluster, AuthenticationError, ModClusterAPIError, UnknownModelError, login, logout } from "../dist/esm/index.js";
 import { ModCluster as WebModCluster } from "../dist/esm/web.js";
+import { Registry } from "../dist/esm/index.js";
 
 const WEIGHTS = Buffer.from("modcluster-weights-v1");
 const SHA = createHash("sha256").update(WEIGHTS).digest("hex");
@@ -85,7 +86,24 @@ class Probe extends ModCluster {
 
 const posts = (state, path) => state.calls.filter((c) => c.method === "POST" && c.path === path);
 
-describe("hosted api and authenticated download", { concurrency: 1 }, () => {
+const publicSpec = (over = {}) => ({
+  id: "test/public-onnx", suite: "test", name: "public-onnx", backend: "onnx", status: "ready", local_runtime: true, size_mb: 1, config: {},
+  files: [FILE], sha256: { [FILE]: SHA }, hf: { repo: "davolu/test-public-onnx", revision: "abc123" }, ...over,
+});
+const privateSpec = () => ({ ...publicSpec(), id: "test/private-onnx", name: "private-onnx", status: "private", hf: null, sha256: undefined });
+const registryOf = (...models) => new Registry({ schema_version: 1, models });
+async function withHfEndpoint(base, fn) {
+  const previous = process.env.MODCLUSTER_HF_ENDPOINT;
+  process.env.MODCLUSTER_HF_ENDPOINT = base;
+  try {
+    return await fn();
+  } finally {
+    if (previous === undefined) delete process.env.MODCLUSTER_HF_ENDPOINT;
+    else process.env.MODCLUSTER_HF_ENDPOINT = previous;
+  }
+}
+
+describe("hosted api, public weight download and the API download fallback", { concurrency: 1 }, () => {
   test("mode auto with MODCLUSTER_API_KEY calls hosted /api/v1/run", async () => {
     const api = await startApi();
     const previous = process.env.MODCLUSTER_API_KEY;
@@ -158,60 +176,111 @@ describe("hosted api and authenticated download", { concurrency: 1 }, () => {
     }
   });
 
-  test("mode local downloads, verifies sha256, caches, and runs locally", async () => {
+  test("mode local downloads public weights from Hugging Face with no key, verifies sha256 and caches", async () => {
     const api = await startApi();
     const cacheDir = mkdtempSync(join(tmpdir(), "mc-cache-"));
-    const mc = new Probe({ mode: "local", apiKey: "download-key", baseUrl: api.state.base, cacheDir, credentialsPath: null });
+    const previousKey = process.env.MODCLUSTER_API_KEY;
+    delete process.env.MODCLUSTER_API_KEY;
     try {
-      const out = await mc.run("privacy/pii-detector", "ssn");
-      const dest = join(cacheDir, "privacy", "pii-detector", FILE);
-      assert.equal(out.echo, "ssn");
-      assert.equal(out.file, dest);
-      assert.deepEqual(readFileSync(dest), WEIGHTS);
-      assert.equal(readdirSync(join(cacheDir, "privacy", "pii-detector")).some((n) => n.endsWith(".part")), false);
+      await withHfEndpoint(api.state.base, async () => {
+        const mc = new Probe({ mode: "local", apiKey: null, cacheDir, credentialsPath: null }, registryOf(publicSpec()));
+        const out = await mc.run("test/public-onnx", "ssn");
+        const dest = join(cacheDir, "test", "public-onnx", FILE);
+        assert.equal(out.echo, "ssn");
+        assert.equal(out.file, dest);
+        assert.deepEqual(readFileSync(dest), WEIGHTS);
+        assert.equal(readdirSync(join(cacheDir, "test", "public-onnx")).some((n) => n.endsWith(".part")), false);
+        assert.equal(posts(api.state, "/api/v1/models/download").length, 0);
+        const gets = api.state.calls.filter((c) => c.method === "GET");
+        assert.equal(gets.length, 1);
+        assert.equal(gets[0].authorization, null);
+        assert.equal(gets[0].path, "/davolu/test-public-onnx/resolve/abc123/" + FILE);
+        await mc.unload("test/public-onnx");
+        assert.equal((await mc.run("test/public-onnx", "ssn")).file, dest);
+        assert.equal(api.state.calls.filter((c) => c.method === "GET").length, 1);
+      });
+    } finally {
+      if (previousKey !== undefined) process.env.MODCLUSTER_API_KEY = previousKey;
+      await api.close();
+    }
+  });
+
+  test("mode local with a key still uses the public weights, not the API", async () => {
+    const api = await startApi();
+    try {
+      await withHfEndpoint(api.state.base, async () => {
+        const mc = new Probe({ mode: "local", apiKey: "k", baseUrl: api.state.base, cacheDir: mkdtempSync(join(tmpdir(), "mc-")), credentialsPath: null }, registryOf(publicSpec()));
+        await mc.run("test/public-onnx", "x");
+        assert.equal(posts(api.state, "/api/v1/models/download").length, 0);
+        assert.equal(api.state.calls.every((c) => c.authorization === null), true);
+      });
+    } finally {
+      await api.close();
+    }
+  });
+
+  test("published weights with no local runtime explain the options and download nothing", async () => {
+    const api = await startApi();
+    try {
+      await withHfEndpoint(api.state.base, async () => {
+        const mc = new Probe({ mode: "local", apiKey: null, cacheDir: mkdtempSync(join(tmpdir(), "mc-")), credentialsPath: null }, registryOf(publicSpec({ local_runtime: false })));
+        await assert.rejects(mc.run("test/public-onnx", "x"), (e) =>
+          e.name === "ModelNotAvailableError" && e.message.includes("https://huggingface.co/davolu/test-public-onnx") && e.message.includes("Apache-2.0") && e.message.includes("MODCLUSTER_API_KEY"));
+        assert.equal(api.state.calls.length, 0);
+      });
+    } finally {
+      await api.close();
+    }
+  });
+
+  test("sha256 mismatch on a public download leaves no weight file", async () => {
+    const api = await startApi();
+    const cacheDir = mkdtempSync(join(tmpdir(), "mc-bad-"));
+    try {
+      await withHfEndpoint(api.state.base, async () => {
+        const mc = new Probe({ mode: "local", cacheDir, credentialsPath: null }, registryOf(publicSpec({ sha256: { [FILE]: "0".repeat(64) } })));
+        await assert.rejects(mc.run("test/public-onnx", "x"), (e) => e instanceof ModClusterAPIError && e.message.includes("sha256 mismatch"));
+        const folder = join(cacheDir, "test", "public-onnx");
+        assert.equal(existsSync(join(folder, FILE)), false);
+        if (existsSync(folder)) assert.equal(readdirSync(folder).some((n) => n.endsWith(".part")), false);
+      });
+    } finally {
+      await api.close();
+    }
+  });
+
+  test("API download fallback for a model with no public weights, verified and key-authenticated", async () => {
+    const api = await startApi();
+    const cacheDir = mkdtempSync(join(tmpdir(), "mc-cache-"));
+    const mc = new Probe({ mode: "local", apiKey: "download-key", baseUrl: api.state.base, cacheDir, credentialsPath: null }, registryOf(privateSpec()));
+    try {
+      const out = await mc.run("test/private-onnx", "ssn");
+      assert.equal(out.file, join(cacheDir, "test", "private-onnx", FILE));
       const download = posts(api.state, "/api/v1/models/download");
       assert.equal(download.length, 1);
       assert.equal(download[0].authorization, "Bearer download-key");
-      assert.deepEqual(download[0].body, { model: "privacy/pii-detector" });
+      assert.deepEqual(download[0].body, { model: "test/private-onnx" });
       assert.equal(download[0].userAgent, "modcluster-sdk/0.2.1");
-      const gets = api.state.calls.filter((c) => c.method === "GET");
-      assert.equal(gets.length, 1);
-      assert.equal(gets[0].authorization, null);
-      await mc.unload("privacy/pii-detector");
-      const again = await mc.run("privacy/pii-detector", "ssn");
-      assert.equal(again.file, dest);
-      assert.equal(posts(api.state, "/api/v1/models/download").length, 1);
     } finally {
       await api.close();
     }
   });
 
-  test("sha256 mismatch leaves no weight file", async () => {
-    const api = await startApi((state) => {
-      state.files[FILE].sha256 = "0".repeat(64);
-    });
-    const cacheDir = mkdtempSync(join(tmpdir(), "mc-bad-"));
-    const mc = new Probe({ mode: "local", apiKey: "k", baseUrl: api.state.base, cacheDir, credentialsPath: null });
-    try {
-      await assert.rejects(mc.run("privacy/pii-detector", "x"), (e) => e instanceof ModClusterAPIError && e.message.includes("sha256 mismatch"));
-      const folder = join(cacheDir, "privacy", "pii-detector");
-      assert.equal(existsSync(join(folder, FILE)), false);
-      if (existsSync(folder)) assert.equal(readdirSync(folder).some((n) => n.endsWith(".part")), false);
-    } finally {
-      await api.close();
-    }
+  test("a model with no public weights needs a key", async () => {
+    const mc = new Probe({ mode: "local", apiKey: null, cacheDir: mkdtempSync(join(tmpdir(), "mc-")), credentialsPath: null }, registryOf(privateSpec()));
+    await assert.rejects(mc.run("test/private-onnx", "x"), (e) => e.name === "ModelNotAvailableError" && e.message.includes("MODCLUSTER_API_KEY"));
   });
 
-  test("download 403 and 404", async () => {
+  test("API download 403 and 404", async () => {
     const api = await startApi();
-    const mc = new ModCluster({ mode: "local", apiKey: "k", baseUrl: api.state.base, cacheDir: mkdtempSync(join(tmpdir(), "mc-")), credentialsPath: null });
+    const mc = new ModCluster({ mode: "local", apiKey: "k", baseUrl: api.state.base, cacheDir: mkdtempSync(join(tmpdir(), "mc-")), credentialsPath: null }, registryOf(privateSpec()));
     try {
       api.state.downloadStatus = 403;
       api.state.downloadError = "not allowed";
-      await assert.rejects(mc.pull("privacy/pii-detector"), (e) => e instanceof AuthenticationError && e.message === "not allowed");
+      await assert.rejects(mc.pull("test/private-onnx"), (e) => e instanceof AuthenticationError && e.message === "not allowed");
       api.state.downloadStatus = 404;
-      api.state.downloadError = "Unknown model 'privacy/pii-detector'";
-      await assert.rejects(mc.pull("privacy/pii-detector"), (e) => e instanceof UnknownModelError && e.message.includes("pii-detector"));
+      api.state.downloadError = "Unknown model 'test/private-onnx'";
+      await assert.rejects(mc.pull("test/private-onnx"), (e) => e instanceof UnknownModelError && e.message.includes("private-onnx"));
     } finally {
       await api.close();
     }
@@ -243,7 +312,7 @@ describe("hosted api and authenticated download", { concurrency: 1 }, () => {
     }
   });
 
-  test("browser client uses the hosted API and can cache an authenticated download", async () => {
+  test("browser client uses the hosted API and caches public weights with no key", async () => {
     const api = await startApi();
     try {
       const hosted = new WebModCluster({ mode: "hosted", apiKey: "web-key", baseUrl: api.state.base, fetch: globalThis.fetch });
@@ -255,12 +324,15 @@ describe("hosted api and authenticated download", { concurrency: 1 }, () => {
           return { memoryBytes: weights.bytes, async run(input) { return { echo: input, bytes: weights.bytes }; } };
         }
       }
-      const local = new WebProbe({ mode: "local", apiKey: "web-key", baseUrl: api.state.base });
-      const out = await local.run("privacy/pii-detector", "cached");
-      assert.equal(out.echo, "cached");
-      assert.equal(out.bytes, WEIGHTS.length);
-      const stored = await local.store.get("privacy/pii-detector/" + FILE);
-      assert.deepEqual(Buffer.from(stored), WEIGHTS);
+      await withHfEndpoint(api.state.base, async () => {
+        const local = new WebProbe({ mode: "local", apiKey: null }, registryOf(publicSpec()));
+        const out = await local.run("test/public-onnx", "cached");
+        assert.equal(out.echo, "cached");
+        assert.equal(out.bytes, WEIGHTS.length);
+        const stored = await local.store.get("test/public-onnx/" + FILE);
+        assert.deepEqual(Buffer.from(stored), WEIGHTS);
+        assert.equal(posts(api.state, "/api/v1/models/download").length, 0);
+      });
     } finally {
       await api.close();
     }

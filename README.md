@@ -16,7 +16,9 @@ npm install modcluster onnxruntime-web    # Browser (import from "modcluster/web
 
 ## Hosted API or local weights
 
-`mode="auto"` (the default) uses weights already on disk, then the hosted API when `MODCLUSTER_API_KEY` is set, then a public weight download. `mode="hosted"` always calls `POST /api/v1/run`. `mode="local"` always runs on this machine and, when an API key is set, downloads private weights from `POST /api/v1/models/download`. Those weights stay private. Nothing is published to a public Hugging Face repo.
+`mode="auto"` (the default) uses weights already on disk, then the hosted API when `MODCLUSTER_API_KEY` is set, then a public weight download from Hugging Face. `mode="hosted"` always calls `POST /api/v1/run` and is the only mode that needs an API key. `mode="local"` always runs on this machine: it downloads the public Apache-2.0 weights from Hugging Face on first use (sha256 checked) with **no sign-in and no API key**. Everything ModCluster publishes is open source and free to use, and there is no billing.
+
+A few models (the Code Review suite, the content, video and audio suites, the GGUF and VITS models) publish weights that this SDK version has no local runtime for yet. For those, `mode="local"` stops with a message that links the Hugging Face repo, and you either run them on the hosted API (needs a key) or download the files with `modcluster pull <id>` and use them with your own runtime.
 
 ```bash
 modcluster login            # saves the key to ~/.modcluster/credentials.json (mode 0600)
@@ -35,15 +37,21 @@ code = """import requests
 
 STRIPE_API_KEY = "pay_live_9fQ2kLmN8pR4tV7wY9zA3bCdE5"
 """
-mc.run("code-review/python-secrets", code)          # hosted, no weight download
-mc.run("privacy/pii-detector", text, mode="local")  # download with the API key, then run locally
+text = "Email Jane Doe at jane.doe@acme.com, SSN 123-45-6789."
+
+# Hosted: needs MODCLUSTER_API_KEY, nothing is downloaded.
+mc.run("code-review/python-secrets", code)
+
+# Local: no key and no sign-in. The Apache-2.0 weights download from Hugging Face on first use, then run on your CPU.
+out = mc.run("privacy/pii-detector", text, mode="local")
+print(out["redacted_text"])  # Email [NAME_1] [NAME_2] at jane.doe@acme.com, SSN [SSN_1].
 ```
 
 Get a key at [modcluster.com/dashboard](https://modcluster.com/dashboard). `MODCLUSTER_BASE_URL` (or `base_url` / `baseUrl`) overrides `https://modcluster.com`.
 
 ## Quickstart (Python)
 
-Private specialist models (code review, content, video, audio and most suites) run on the hosted API, so set `MODCLUSTER_API_KEY` first. Without a key, the SDK raises ModelNotAvailableError with the same hint.
+Models with a local runtime in this SDK (privacy, support, invoice, secops and other suites) run on your machine with `mode="local"` and need no key. Models that run on the hosted API (for example Code Review) need `MODCLUSTER_API_KEY`: without a key the SDK raises ModelNotAvailableError with the Hugging Face link and the same hint.
 
 ```python
 import os
@@ -100,15 +108,14 @@ CommonJS works too: `const { ModCluster } = require("modcluster")`. The JS SDK r
 
 The Next.js App Builder turns a plain-English prompt into a working Next.js + Prisma + SQLite app on your own machine. The 9 tiny specialist models run one at a time: `nextjs/spec-planner` or `nextjs/spec-extractor` plans the app, then `nextjs/data-builder`, `nextjs/api-builder`, `nextjs/auth-builder`, `nextjs/pages-builder` and `nextjs/ui-builder` write the code. The project is then checked with `prisma validate`, `prisma generate`, `prisma db push`, a seed, `tsc` and `next build`, and `nextjs/build-fixer` patches any compiler error and retries. `nextjs/diff-patcher` is downloaded with the others for follow-up edits.
 
-Requirements: Python 3.9+, Node.js 18.18+ with npm, and a ModCluster API key. **No C compiler is needed:** `pip install` ships the small native runtime precompiled for Linux (x86-64 and ARM64, glibc and musl), macOS (Intel and Apple silicon) and Windows (x86-64). A compiler (gcc or clang) is only a fallback for an unusual platform that has no prebuilt wheel.
+Requirements: Python 3.9+ and Node.js 18.18+ with npm. **No API key is needed** (the models download from Hugging Face). **No C compiler is needed:** `pip install` ships the small native runtime precompiled for Linux (x86-64 and ARM64, glibc and musl), macOS (Intel and Apple silicon) and Windows (x86-64). A compiler (gcc or clang) is only a fallback for an unusual platform that has no prebuilt wheel.
 
 Disk: the 9 tiny specialist models are about 63 MB each, about 570 MB in total (downloaded once into the cache).
 
-**1. Install and set your API key** (get one at https://modcluster.com/dashboard):
+**1. Install** (no API key needed; the models are public on Hugging Face under Apache-2.0):
 
 ```bash
 pip install "modcluster[builder]"
-export MODCLUSTER_API_KEY="mc_live_..."      # or: modcluster login
 ```
 
 **2. Build from the CLI:**
@@ -165,7 +172,6 @@ modcluster build "A gym workout log" --out ./gym --json
 import os
 import modcluster as mc
 
-os.environ.setdefault("MODCLUSTER_API_KEY", "mc_live_...")   # only needed until the 9 tiny specialist models are cached
 
 def on_event(ev):
     if ev["type"] == "step" and ev["status"] in ("done", "cached", "error"):
@@ -200,7 +206,7 @@ verify next_build done 14316
 True 29 files in 210.42 s
 ```
 
-**Caching.** The first build downloads the 9 tiny specialist models (about 570 MB, sha256 checked) into `~/.cache/modcluster/nextjs/<name>/` through `POST /api/v1/models/download` with your API key, uses the runtime that ships in the wheel (nothing is compiled) and runs `npm ci` once for the Next.js template in `~/.cache/modcluster/nextjs/_template-*/`. Every later build runs offline: pass `offline=True` (CLI: `--offline`, or `MODCLUSTER_OFFLINE=1`) to make sure nothing is downloaded. Change the location with `cache_dir=` or `MODCLUSTER_CACHE`. Generated apps link to the shared template `node_modules`; run `npm install` inside an app to make it standalone.
+**Caching.** The first build downloads the 9 tiny specialist models (about 570 MB, sha256 checked) into `~/.cache/modcluster/nextjs/<name>/` from public Hugging Face repos (no API key), uses the runtime that ships in the wheel (nothing is compiled) and runs `npm ci` once for the Next.js template in `~/.cache/modcluster/nextjs/_template-*/`. Every later build runs offline: pass `offline=True` (CLI: `--offline`, or `MODCLUSTER_OFFLINE=1`) to make sure nothing is downloaded. Change the location with `cache_dir=` or `MODCLUSTER_CACHE`. Generated apps link to the shared template `node_modules`; run `npm install` inside an app to make it standalone.
 
 **Check the runtime (no compiler involved).** The SDK uses the runtime bundled in the wheel and picks the fastest variant your CPU supports (AVX-512, then AVX2, then portable). All variants produce the same output.
 
@@ -208,7 +214,6 @@ True 29 files in 210.42 s
 import os
 from modcluster.builder import runtime
 
-# MODCLUSTER_API_KEY is only needed to download the models, not for this check.
 exe, compiled = runtime.ensure_runtime(os.path.expanduser("~/.cache/modcluster"))
 print(exe)
 print("compiled just now:", compiled)
@@ -233,7 +238,7 @@ A ready-made local web UI (prompt box, live progress, file tree and live preview
 modcluster login                                        # save an API key (modcluster logout removes it)
 modcluster models --suite privacy                     # list models with status, backend, size, architecture
 modcluster info privacy/prompt-injection              # architecture, size, input format, example input and output
-modcluster pull privacy/pii-redactor                  # download weights (authenticated when an API key is set)
+modcluster pull privacy/pii-redactor                  # download the public weights from Hugging Face (no key)
 modcluster run privacy/pii-redactor "Email john@acme.com"
 modcluster run --mode hosted --api-key "$MODCLUSTER_API_KEY" code-review/python-secrets snippet.py
 modcluster run --mode local code-review/python-secrets snippet.py
@@ -257,7 +262,7 @@ Specialists are not chat models. Each one expects a specific input shape (plain 
 ```console
 $ modcluster info privacy/prompt-injection
 Model:          privacy/prompt-injection
-Status:         private
+Status:         ready
 Architecture:   BPE BiLSTM + attention pooling
 Backend:        onnx (int8 ONNX)
 Size:           4.91 MB
@@ -275,11 +280,11 @@ The catalog lives in [`core/registry/models.json`](core/registry/models.json) an
 
 | Status | Meaning |
 | --- | --- |
-| `ready` | weights are public on Hugging Face and download on first use |
-| `private` | trained weights exist. Run them on the hosted API, or download them with an API key and run locally. `local_paths` / `--local` still works |
+| `ready` | weights are public on Hugging Face under Apache-2.0 and download on first use, with no API key. `local_runtime: false` in the registry means this SDK version has no local runtime for the published files yet: use the hosted API, or `modcluster pull` the files and run them yourself |
+| `private` | trained weights exist but are not published yet. Run them on the hosted API, or point the SDK at weights you have with `local_paths` / `--local` |
 | `in-progress` | training, exporting or benchmarking; not runnable yet |
 
-Private weights are available through the hosted API and through `POST /api/v1/models/download` for accounts that hold an API key. Public Hugging Face repos are added as each suite is released, and the SDK picks them up with no code changes. Point the SDK at weights you already have with `MODCLUSTER_LOCAL_MODELS=/path/to/weights` (layout `<suite>/<model-name>/<file>`) or per-model local paths.
+Every published model repo is at [huggingface.co/davolu](https://huggingface.co/davolu) and the registry pins each file to a Hugging Face revision with its sha256. The SDK sends no token and no API key to Hugging Face; set `MODCLUSTER_HF_ENDPOINT` to use a mirror. The signed `POST /api/v1/models/download` endpoint is only a fallback for a model with no public weights and needs an API key. Point the SDK at weights you already have with `MODCLUSTER_LOCAL_MODELS=/path/to/weights` (layout `<suite>/<model-name>/<file>`) or per-model local paths.
 
 ## Architecture
 
@@ -316,6 +321,6 @@ Tests that use real ModCluster weights run when the weights are on the machine a
 ## License
 
 - **SDK code** (this repository): [Apache License 2.0](LICENSE). Copyright 2026 David Oluyale / ModCluster.
-- **Model weights** (downloaded from Hugging Face): the **ModCluster Community License**, published with each model. The weights are not part of this repository.
+- **Model weights** (downloaded from Hugging Face): [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0) as well, published with each model together with a NOTICE file. ModCluster is open source and free, with no billing. Under Apache 2.0 you may use, change and redistribute the weights, and you must keep the licence and NOTICE (so ModCluster stays credited). The weights are not part of this repository.
 
 "ModCluster" is a trademark of David Oluyale; the Apache 2.0 license does not grant trademark rights.

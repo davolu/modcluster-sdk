@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, 
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { USER_AGENT, fetchDownloadManifest, safeFilename, verifiedBytes } from "./api.js";
+import { fetchDownloadManifest, publicWeightBytes, safeFilename, verifiedBytes } from "./api.js";
 import { ModClusterBase, type ResolvedWeights } from "./base.js";
 import { parseCr4Header, type Cr4Header } from "./cr4.js";
 import { defaultCredentialsPath, login, logout, readCredentials } from "./credentials.js";
@@ -121,7 +121,7 @@ export class ModCluster extends ModClusterBase {
     const cached = this.cachedPaths(spec);
     if (cached) return this.pick(cached);
     const dir = join(this.cacheDir, spec.suite, spec.name);
-    if (this.wantsApiDownload(mode)) {
+    if (this.wantsApiDownload(spec, mode)) {
       if (this.options.offline) throw new ModelNotAvailableError(spec.id + " is not in the cache (" + dir + ") and offline is set");
       return this.pick(await this.downloadFromApi(spec));
     }
@@ -131,17 +131,17 @@ export class ModCluster extends ModClusterBase {
     const files = spec.files ?? [];
     const f = this.fetchImpl();
     for (const file of files) {
-      const remote = ((spec.hf.path_prefix ?? "").replace(/^\/|\/$/g, "") + "/" + file).replace(/^\//, "");
-      const url = "https://huggingface.co/" + spec.hf.repo + "/resolve/" + (spec.hf.revision ?? "main") + "/" + remote;
-      const headers: Record<string, string> = { "User-Agent": USER_AGENT };
-      if (process.env.HF_TOKEN) headers.Authorization = "Bearer " + process.env.HF_TOKEN;
-      const res = await f(url, { headers });
-      if (!res.ok) throw new ModelNotAvailableError("Download of " + url + " failed with HTTP " + res.status);
-      const tmp = join(dir, file + ".part");
-      writeFileSync(tmp, new Uint8Array(await res.arrayBuffer()));
-      renameSync(tmp, join(dir, file));
+      const name = safeFilename(file);
+      const tmp = join(dir, name + ".part");
+      try {
+        writeFileSync(tmp, await publicWeightBytes(f, spec, file));
+        renameSync(tmp, join(dir, name));
+      } catch (err) {
+        if (existsSync(tmp)) unlinkSync(tmp);
+        throw err;
+      }
     }
-    return this.pick(files.map((file) => join(dir, file)));
+    return this.pick(files.map((file) => join(dir, safeFilename(file))));
   }
 }
 

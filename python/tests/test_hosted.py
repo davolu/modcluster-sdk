@@ -1,4 +1,4 @@
-"""Hosted API mode, authenticated weight download, and saved credentials."""
+"""Hosted API mode, public Hugging Face weight download (no key), the API download fallback, and saved credentials."""
 import hashlib
 import json
 import os
@@ -8,6 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from modcluster import AuthenticationError, ModCluster, ModClusterAPIError, UnknownModelError
+from modcluster.registry import Registry
 from modcluster.auth import resolve_api_key
 from modcluster.backends.base import Backend
 from modcluster.client import BACKENDS
@@ -100,10 +101,25 @@ class _EchoBackend(Backend):
         return {"echo": input_data, "path": self.paths[0]}
 
 
+PUBLIC_BODY = b"modcluster-weights-v1"
+
+
+def _public_spec(sha=None):
+    return {"id": "test/public-echo", "backend": "cr4", "format": "cr4", "status": "ready", "local_runtime": True,
+            "files": ["m.cr4"], "sha256": {"m.cr4": sha or hashlib.sha256(PUBLIC_BODY).hexdigest()},
+            "hf": {"repo": "davolu/test-public-echo", "revision": "abc123"}}
+
+
+def _private_spec(files=("secretleak_int4g64.sl4",)):
+    return {"id": "test/private-echo", "backend": "cr4", "format": "cr4", "status": "private", "files": list(files), "hf": None}
+
+
 @pytest.fixture
-def api():
+def api(monkeypatch):
     state = _Api()
+    state.files["m.cr4"] = {"body": PUBLIC_BODY, "sha256": hashlib.sha256(PUBLIC_BODY).hexdigest()}
     httpd = _serve(state)
+    monkeypatch.setenv("MODCLUSTER_HF_ENDPOINT", state.base)
     yield state
     httpd.shutdown()
     httpd.server_close()
@@ -164,58 +180,104 @@ def test_hosted_http_errors(api, tmp_path):
     assert exc.value.status_code == 500
 
 
-def test_local_mode_downloads_verifies_and_runs(api, tmp_path, monkeypatch):
-    monkeypatch.setenv("MODCLUSTER_API_KEY", "download-key")
+def test_local_mode_downloads_public_weights_without_a_key(api, tmp_path, monkeypatch):
+    monkeypatch.delenv("MODCLUSTER_API_KEY", raising=False)
     monkeypatch.setitem(BACKENDS, "cr4", _EchoBackend)
     cache = tmp_path / "cache"
-    mc = ModCluster(cache_dir=str(cache), base_url=api.base, mode="local")
-    text = "STRIPE_API_KEY = 'pay_live_x'"
-    out = mc.run("code-review/python-secrets", text)
-    dest = cache / "code-review" / "python-secrets" / "secretleak_int4g64.sl4"
-    assert dest.is_file()
-    assert dest.read_bytes() == api.files["secretleak_int4g64.sl4"]["body"]
+    mc = ModCluster(cache_dir=str(cache), mode="local", registry=Registry({"models": [_public_spec()]}))
+    out = mc.run("test/public-echo", "hello")
+    dest = cache / "test" / "public-echo" / "m.cr4"
+    assert dest.read_bytes() == PUBLIC_BODY
     assert not list(dest.parent.glob("*.part"))
-    assert out["echo"] == text and out["path"] == str(dest)
-    download = _posts(api, "/api/v1/models/download")
-    assert len(download) == 1
-    assert download[0]["authorization"] == "Bearer download-key"
-    assert download[0]["body"] == {"model": "code-review/python-secrets"}
-    assert download[0]["user_agent"] == "modcluster-sdk/0.2.2"
+    assert out["echo"] == "hello" and out["path"] == str(dest)
     gets = [c for c in api.calls if c["method"] == "GET"]
     assert len(gets) == 1 and gets[0]["authorization"] is None
-    mc.unload("code-review/python-secrets")
-    again = mc.run("code-review/python-secrets", text)
-    assert again["path"] == str(dest)
-    assert len(_posts(api, "/api/v1/models/download")) == 1
+    assert gets[0]["path"] == "/davolu/test-public-echo/resolve/abc123/m.cr4"
+    assert _posts(api, "/api/v1/models/download") == []
+    mc.unload("test/public-echo")
+    assert mc.run("test/public-echo", "again")["path"] == str(dest)
+    assert len([c for c in api.calls if c["method"] == "GET"]) == 1
+
+
+def test_local_mode_with_a_key_still_uses_public_weights(api, tmp_path, monkeypatch):
+    monkeypatch.setitem(BACKENDS, "cr4", _EchoBackend)
+    mc = ModCluster(cache_dir=str(tmp_path), base_url=api.base, api_key="k", mode="local", registry=Registry({"models": [_public_spec()]}))
+    mc.run("test/public-echo", "x")
+    assert _posts(api, "/api/v1/models/download") == []
+    assert all(c["authorization"] is None for c in api.calls if c["method"] == "GET")
+
+
+def test_auto_without_key_downloads_public_weights(api, tmp_path, monkeypatch):
+    monkeypatch.setitem(BACKENDS, "cr4", _EchoBackend)
+    mc = ModCluster(cache_dir=str(tmp_path), registry=Registry({"models": [_public_spec()]}))
+    assert mc.run("test/public-echo", "x")["echo"] == "x"
 
 
 def test_sha256_mismatch_does_not_keep_partial_file(api, tmp_path, monkeypatch):
     monkeypatch.setitem(BACKENDS, "cr4", _EchoBackend)
-    api.files["secretleak_int4g64.sl4"]["sha256"] = "0" * 64
-    mc = ModCluster(cache_dir=str(tmp_path), base_url=api.base, api_key="k", mode="local")
+    mc = ModCluster(cache_dir=str(tmp_path), mode="local", registry=Registry({"models": [_public_spec(sha="0" * 64)]}))
     with pytest.raises(ModClusterAPIError, match="sha256 mismatch"):
-        mc.run("code-review/python-secrets", "x")
-    folder = tmp_path / "code-review" / "python-secrets"
-    assert not (folder / "secretleak_int4g64.sl4").exists()
+        mc.run("test/public-echo", "x")
+    folder = tmp_path / "test" / "public-echo"
+    assert not (folder / "m.cr4").exists()
     assert list(folder.glob("*.part")) == []
 
 
-def test_download_auth_errors(api, tmp_path):
-    mc = ModCluster(cache_dir=str(tmp_path), base_url=api.base, api_key="k", mode="local")
+def test_public_download_http_error(api, tmp_path):
+    api.files.clear()
+    mc = ModCluster(cache_dir=str(tmp_path), mode="local", registry=Registry({"models": [_public_spec()]}))
+    with pytest.raises(ModClusterAPIError, match="HTTP 404") as exc:
+        mc.pull("test/public-echo")
+    assert exc.value.status_code == 404
+
+
+def test_published_weights_without_local_runtime_explain_the_options(api, tmp_path):
+    spec = _public_spec()
+    spec["local_runtime"] = False
+    mc = ModCluster(cache_dir=str(tmp_path), mode="local", registry=Registry({"models": [spec]}))
+    with pytest.raises(Exception) as exc:
+        mc.run("test/public-echo", "x")
+    msg = str(exc.value)
+    assert "https://huggingface.co/davolu/test-public-echo" in msg and "Apache-2.0" in msg and "MODCLUSTER_API_KEY" in msg
+    assert [c for c in api.calls if c["method"] == "GET"] == []
+    assert mc.pull("test/public-echo")  # pulling the public files still works
+
+
+def test_api_download_fallback_for_a_model_with_no_public_weights(api, tmp_path, monkeypatch):
+    monkeypatch.setitem(BACKENDS, "cr4", _EchoBackend)
+    mc = ModCluster(cache_dir=str(tmp_path), base_url=api.base, api_key="download-key", mode="local",
+                    registry=Registry({"models": [_private_spec()]}))
+    out = mc.run("test/private-echo", "x")
+    assert out["path"].endswith("secretleak_int4g64.sl4")
+    download = _posts(api, "/api/v1/models/download")
+    assert len(download) == 1 and download[0]["authorization"] == "Bearer download-key"
+    assert download[0]["body"] == {"model": "test/private-echo"}
+    assert download[0]["user_agent"] == "modcluster-sdk/0.2.2"
+
+
+def test_private_model_without_a_key_needs_the_hosted_api(tmp_path):
+    mc = ModCluster(cache_dir=str(tmp_path), mode="local", registry=Registry({"models": [_private_spec()]}))
+    with pytest.raises(Exception, match="MODCLUSTER_API_KEY"):
+        mc.run("test/private-echo", "x")
+
+
+def test_api_download_auth_errors(api, tmp_path):
+    mc = ModCluster(cache_dir=str(tmp_path), base_url=api.base, api_key="k", mode="local", registry=Registry({"models": [_private_spec()]}))
     api.download_status, api.download_error = 403, "not allowed"
     with pytest.raises(AuthenticationError, match="not allowed"):
-        mc.pull("code-review/python-secrets")
-    api.download_status, api.download_error = 404, "Unknown model 'code-review/python-secrets'"
-    with pytest.raises(UnknownModelError, match="python-secrets"):
-        mc.pull("code-review/python-secrets")
+        mc.pull("test/private-echo")
+    api.download_status, api.download_error = 404, "Unknown model 'test/private-echo'"
+    with pytest.raises(UnknownModelError, match="private-echo"):
+        mc.pull("test/private-echo")
 
 
 def test_unsafe_download_filename_is_rejected(api, tmp_path):
     api.files.clear()
     api.files["../outside.bin"] = {"body": b"nope", "sha256": hashlib.sha256(b"nope").hexdigest()}
-    mc = ModCluster(cache_dir=str(tmp_path / "cache"), base_url=api.base, api_key="k", mode="local")
+    mc = ModCluster(cache_dir=str(tmp_path / "cache"), base_url=api.base, api_key="k", mode="local",
+                    registry=Registry({"models": [_private_spec()]}))
     with pytest.raises(ModClusterAPIError, match="unsafe filename"):
-        mc.pull("code-review/python-secrets")
+        mc.pull("test/private-echo")
     assert not (tmp_path / "outside.bin").exists()
 
 
@@ -268,21 +330,24 @@ def test_cli_run_hosted_and_missing_key(api, tmp_path, monkeypatch):
     assert "MODCLUSTER_API_KEY" in bad.stderr
 
 
-def test_cli_pull_uses_authenticated_download(api, tmp_path):
+def test_cli_pull_downloads_public_weights_without_a_key(api, tmp_path, monkeypatch):
     from test_cli import cli
 
-    r = cli("pull", "code-review/python-secrets", "--api-key", "pull-key", "--base-url", api.base, "--cache-dir", str(tmp_path))
+    reg = tmp_path / "registry.json"
+    reg.write_text(json.dumps({"schema_version": 1, "models": [_public_spec()]}))
+    monkeypatch.setenv("MODCLUSTER_REGISTRY", str(reg))
+    r = cli("pull", "test/public-echo", "--cache-dir", str(tmp_path / "cache"))
     assert r.returncode == 0, r.stderr
     body = json.loads(r.stdout)
-    assert body["paths"][0].endswith("secretleak_int4g64.sl4")
-    assert os.path.isfile(body["paths"][0])
-    assert _posts(api, "/api/v1/models/download")[-1]["authorization"] == "Bearer pull-key"
+    assert body["paths"][0].endswith("m.cr4")
+    assert open(body["paths"][0], "rb").read() == PUBLIC_BODY
+    assert _posts(api, "/api/v1/models/download") == []
 
 
 def test_missing_key_mentions_dashboard(tmp_path):
     mc = ModCluster(cache_dir=str(tmp_path))
     with pytest.raises(Exception) as exc:
         mc.run("audio/offline-asr", "x")
-    assert "runs on the hosted API" in str(exc.value)
+    assert "hosted API" in str(exc.value)
     assert "MODCLUSTER_API_KEY" in str(exc.value)
     assert "modcluster.com/dashboard" in str(exc.value)

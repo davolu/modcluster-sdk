@@ -1,5 +1,5 @@
 /** Browser entry point (modcluster/web): IndexedDB weight cache, onnxruntime-web WASM SIMD (optional peer dependency). */
-import { USER_AGENT, fetchDownloadManifest, safeFilename, verifiedBytes } from "./api.js";
+import { USER_AGENT, fetchDownloadManifest, publicWeightBytes, safeFilename, verifiedBytes } from "./api.js";
 import { ModClusterBase, type ResolvedWeights } from "./base.js";
 import { ModelNotAvailableError, BackendUnavailableError } from "./errors.js";
 import type { Registry } from "./registry.js";
@@ -144,14 +144,13 @@ export class ModCluster extends ModClusterBase {
       const cached = await this.store.get(spec.id + "/" + file);
       if (cached) return { model: cached, bytes: cached.byteLength, paths: [file] };
     }
-    if (this.wantsApiDownload(mode)) {
+    if (this.wantsApiDownload(spec, mode)) {
       if (this.options.offline) throw new ModelNotAvailableError(spec.id + " is not in the browser cache and offline is set");
       return this.downloadFromApi(spec);
     }
     if (!file || spec.status !== "ready" || !spec.hf?.repo) throw this.notAvailable(spec);
     if (this.options.offline) throw new ModelNotAvailableError(spec.id + " is not in the browser cache and offline is set");
-    const remote = ((spec.hf.path_prefix ?? "").replace(/^\/|\/$/g, "") + "/" + file).replace(/^\//, "");
-    const bytes = await this.fetchBytes("https://huggingface.co/" + spec.hf.repo + "/resolve/" + (spec.hf.revision ?? "main") + "/" + remote);
+    const bytes = await publicWeightBytes(this.fetchImpl(), spec, file);
     await this.store.set(spec.id + "/" + file, bytes);
     return { model: bytes, bytes: bytes.byteLength, paths: [file] };
   }
