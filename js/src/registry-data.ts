@@ -2388,13 +2388,17 @@ export const REGISTRY_DATA: RegistryData = {
       "task": "API routes and server logic",
       "architecture": "116M Mamba (24 layers, d_model 768) + identifier Copy-Head, QAT int4 group-64 native weights",
       "backend": "custom",
-      "format": "cr4 int4 (runs inside the App Builder)",
+      "format": "cr4g int4 (cr4gen runtime, runs inside the App Builder)",
       "size_mb": 63.4,
       "status": "private",
-      "files": [],
+      "files": [
+        "api_api_logic_int4g64.cr4g",
+        "tokenizer.json",
+        "ident_mask.u8"
+      ],
       "config": {},
       "hf": null,
-      "notes": "One of the 9 specialist AI models in the modcluster.com Next.js App Builder. Weights are private. Hosted playground: request access (coming soon). Next.js App Builder end-to-end eval: 18/18 held-out app prompts built and passed live checks, all on the first try. Each build validates the Prisma schema, generates the client, pushes the database, seeds, type-checks and runs next build (about 3 to 19 minutes per app, median about 7, on shared CPU).",
+      "notes": "One of the 9 specialist AI models in the Next.js App Builder. Run the whole builder on your own machine with ModCluster(mode='local').build_app(prompt, out_dir) or: modcluster build '<prompt>' --out ./my-app. The 9 models (about 570 MB) download once with MODCLUSTER_API_KEY into ~/.cache/modcluster/nextjs/ and every later build runs offline. Each build validates the Prisma schema, generates the client, pushes the database, seeds, type-checks and runs next build. End-to-end eval: 18/18 held-out app prompts built and passed live checks.",
       "input_format": "Plain-English app request (the App Builder runs the nine specialists in order)",
       "example_input": "Build a gym membership manager",
       "output_format": "JSON build report, see example_output",
@@ -2434,6 +2438,11 @@ export const REGISTRY_DATA: RegistryData = {
         "first_try": true,
         "live_checks": "38/38 passed",
         "minutes": 6.7
+      },
+      "sha256": {
+        "api_api_logic_int4g64.cr4g": "d9a83f7eb2433f1a46623a32dda5f3c9657cbd8ba793e0f964f029d3adcafec5",
+        "tokenizer.json": "06b2dc53773abc689befac1f21e5262e1f9349ab48c09fe2b3c761b3cf14a443",
+        "ident_mask.u8": "e5ea3ad63133641f8e56c44abc8162fdc9af2b8b3f673176c4868c88acc15d65"
       }
     },
     {
@@ -2443,13 +2452,17 @@ export const REGISTRY_DATA: RegistryData = {
       "task": "Login, sign up, sessions, roles and protected routes",
       "architecture": "116M Mamba (24 layers, d_model 768) + identifier Copy-Head, QAT int4 group-64 native weights",
       "backend": "custom",
-      "format": "cr4 int4 (runs inside the App Builder)",
+      "format": "cr4g int4 (cr4gen runtime, runs inside the App Builder)",
       "size_mb": 63.4,
       "status": "private",
-      "files": [],
+      "files": [
+        "auth_auth_roles_int4g64.cr4g",
+        "tokenizer.json",
+        "ident_mask.u8"
+      ],
       "config": {},
       "hf": null,
-      "notes": "One of the 9 specialist AI models in the modcluster.com Next.js App Builder. Weights are private. Hosted playground: request access (coming soon). Next.js App Builder end-to-end eval: 18/18 held-out app prompts built and passed live checks, all on the first try. Each build validates the Prisma schema, generates the client, pushes the database, seeds, type-checks and runs next build (about 3 to 19 minutes per app, median about 7, on shared CPU).",
+      "notes": "One of the 9 specialist AI models in the Next.js App Builder. Run the whole builder on your own machine with ModCluster(mode='local').build_app(prompt, out_dir) or: modcluster build '<prompt>' --out ./my-app. The 9 models (about 570 MB) download once with MODCLUSTER_API_KEY into ~/.cache/modcluster/nextjs/ and every later build runs offline. Each build validates the Prisma schema, generates the client, pushes the database, seeds, type-checks and runs next build. End-to-end eval: 18/18 held-out app prompts built and passed live checks.",
       "input_format": "Plain-English app request (the App Builder runs the nine specialists in order)",
       "example_input": "Build a gym membership manager",
       "output_format": "JSON build report, see example_output",
@@ -2489,6 +2502,11 @@ export const REGISTRY_DATA: RegistryData = {
         "first_try": true,
         "live_checks": "38/38 passed",
         "minutes": 6.7
+      },
+      "sha256": {
+        "auth_auth_roles_int4g64.cr4g": "d37458b9537641fece5fa89f7ceb7d7ef6714baf7cb4082b88737aa111500562",
+        "tokenizer.json": "06b2dc53773abc689befac1f21e5262e1f9349ab48c09fe2b3c761b3cf14a443",
+        "ident_mask.u8": "e5ea3ad63133641f8e56c44abc8162fdc9af2b8b3f673176c4868c88acc15d65"
       }
     },
     {
@@ -2498,13 +2516,17 @@ export const REGISTRY_DATA: RegistryData = {
       "task": "Real compiler or Prisma error to a patched file window",
       "architecture": "116M Mamba (24 layers, d_model 768) + identifier Copy-Head, QAT int4 group-64 native weights",
       "backend": "custom",
-      "format": "cr4 int4 (runs inside the App Builder)",
+      "format": "cr4g int4 (cr4gen runtime, runs inside the App Builder)",
       "size_mb": 63.4,
       "status": "private",
-      "files": [],
+      "files": [
+        "m4_build_fixer_v3_r3_int4g64.cr4g",
+        "tokenizer.json",
+        "ident_mask.u8"
+      ],
       "config": {},
       "hf": null,
-      "notes": "One of the 9 specialist AI models in the modcluster.com Next.js App Builder. Weights are private. Hosted playground: request access (coming soon). Next.js App Builder end-to-end eval: 18/18 held-out app prompts built and passed live checks, all on the first try. Each build validates the Prisma schema, generates the client, pushes the database, seeds, type-checks and runs next build (about 3 to 19 minutes per app, median about 7, on shared CPU).",
+      "notes": "One of the 9 specialist AI models in the Next.js App Builder. Run the whole builder on your own machine with ModCluster(mode='local').build_app(prompt, out_dir) or: modcluster build '<prompt>' --out ./my-app. The 9 models (about 570 MB) download once with MODCLUSTER_API_KEY into ~/.cache/modcluster/nextjs/ and every later build runs offline. Each build validates the Prisma schema, generates the client, pushes the database, seeds, type-checks and runs next build. End-to-end eval: 18/18 held-out app prompts built and passed live checks.",
       "input_format": "Plain-English app request (the App Builder runs the nine specialists in order)",
       "example_input": "Build a gym membership manager",
       "output_format": "JSON build report, see example_output",
@@ -2544,6 +2566,11 @@ export const REGISTRY_DATA: RegistryData = {
         "first_try": true,
         "live_checks": "38/38 passed",
         "minutes": 6.7
+      },
+      "sha256": {
+        "m4_build_fixer_v3_r3_int4g64.cr4g": "c1db9df9b2c22bb61dc6de8611efba8f7b78d96972a3c9d4609ff5af168d6221",
+        "tokenizer.json": "06b2dc53773abc689befac1f21e5262e1f9349ab48c09fe2b3c761b3cf14a443",
+        "ident_mask.u8": "e5ea3ad63133641f8e56c44abc8162fdc9af2b8b3f673176c4868c88acc15d65"
       }
     },
     {
@@ -2553,13 +2580,17 @@ export const REGISTRY_DATA: RegistryData = {
       "task": "Prisma schema, relations, types and validators",
       "architecture": "116M Mamba (24 layers, d_model 768) + identifier Copy-Head, QAT int4 group-64 native weights",
       "backend": "custom",
-      "format": "cr4 int4 (runs inside the App Builder)",
+      "format": "cr4g int4 (cr4gen runtime, runs inside the App Builder)",
       "size_mb": 63.4,
       "status": "private",
-      "files": [],
+      "files": [
+        "data_schema_relations_int4g64.cr4g",
+        "tokenizer.json",
+        "ident_mask.u8"
+      ],
       "config": {},
       "hf": null,
-      "notes": "One of the 9 specialist AI models in the modcluster.com Next.js App Builder. Weights are private. Hosted playground: request access (coming soon). Next.js App Builder end-to-end eval: 18/18 held-out app prompts built and passed live checks, all on the first try. Each build validates the Prisma schema, generates the client, pushes the database, seeds, type-checks and runs next build (about 3 to 19 minutes per app, median about 7, on shared CPU).",
+      "notes": "One of the 9 specialist AI models in the Next.js App Builder. Run the whole builder on your own machine with ModCluster(mode='local').build_app(prompt, out_dir) or: modcluster build '<prompt>' --out ./my-app. The 9 models (about 570 MB) download once with MODCLUSTER_API_KEY into ~/.cache/modcluster/nextjs/ and every later build runs offline. Each build validates the Prisma schema, generates the client, pushes the database, seeds, type-checks and runs next build. End-to-end eval: 18/18 held-out app prompts built and passed live checks.",
       "input_format": "Plain-English app request (the App Builder runs the nine specialists in order)",
       "example_input": "Build a gym membership manager",
       "output_format": "JSON build report, see example_output",
@@ -2599,6 +2630,11 @@ export const REGISTRY_DATA: RegistryData = {
         "first_try": true,
         "live_checks": "38/38 passed",
         "minutes": 6.7
+      },
+      "sha256": {
+        "data_schema_relations_int4g64.cr4g": "f7999fd1061e86d28e0a458ee56e855211855536339b6135a2567f04bc738603",
+        "tokenizer.json": "06b2dc53773abc689befac1f21e5262e1f9349ab48c09fe2b3c761b3cf14a443",
+        "ident_mask.u8": "e5ea3ad63133641f8e56c44abc8162fdc9af2b8b3f673176c4868c88acc15d65"
       }
     },
     {
@@ -2608,13 +2644,17 @@ export const REGISTRY_DATA: RegistryData = {
       "task": "Follow-up instruction to small code changes on a built app",
       "architecture": "116M Mamba (24 layers, d_model 768) + identifier Copy-Head, QAT int4 group-64 native weights",
       "backend": "custom",
-      "format": "cr4 int4 (runs inside the App Builder)",
+      "format": "cr4g int4 (cr4gen runtime, runs inside the App Builder)",
       "size_mb": 63.4,
       "status": "private",
-      "files": [],
+      "files": [
+        "patch_diff_patcher_int4g64.cr4g",
+        "tokenizer.json",
+        "ident_mask.u8"
+      ],
       "config": {},
       "hf": null,
-      "notes": "One of the 9 specialist AI models in the modcluster.com Next.js App Builder. Weights are private. Hosted playground: request access (coming soon). Next.js App Builder end-to-end eval: 18/18 held-out app prompts built and passed live checks, all on the first try. Each build validates the Prisma schema, generates the client, pushes the database, seeds, type-checks and runs next build (about 3 to 19 minutes per app, median about 7, on shared CPU).",
+      "notes": "One of the 9 specialist AI models in the Next.js App Builder. Run the whole builder on your own machine with ModCluster(mode='local').build_app(prompt, out_dir) or: modcluster build '<prompt>' --out ./my-app. The 9 models (about 570 MB) download once with MODCLUSTER_API_KEY into ~/.cache/modcluster/nextjs/ and every later build runs offline. Each build validates the Prisma schema, generates the client, pushes the database, seeds, type-checks and runs next build. End-to-end eval: 18/18 held-out app prompts built and passed live checks.",
       "input_format": "Plain-English app request (the App Builder runs the nine specialists in order)",
       "example_input": "Build a gym membership manager",
       "output_format": "JSON build report, see example_output",
@@ -2654,6 +2694,11 @@ export const REGISTRY_DATA: RegistryData = {
         "first_try": true,
         "live_checks": "38/38 passed",
         "minutes": 6.7
+      },
+      "sha256": {
+        "patch_diff_patcher_int4g64.cr4g": "325af6e04feafc54536660a03b6c85b0a2a183afc2595d070ce338509388112f",
+        "tokenizer.json": "06b2dc53773abc689befac1f21e5262e1f9349ab48c09fe2b3c761b3cf14a443",
+        "ident_mask.u8": "e5ea3ad63133641f8e56c44abc8162fdc9af2b8b3f673176c4868c88acc15d65"
       }
     },
     {
@@ -2663,13 +2708,17 @@ export const REGISTRY_DATA: RegistryData = {
       "task": "Layout, dashboard, list and detail pages",
       "architecture": "116M Mamba (24 layers, d_model 768) + identifier Copy-Head, QAT int4 group-64 native weights",
       "backend": "custom",
-      "format": "cr4 int4 (runs inside the App Builder)",
+      "format": "cr4g int4 (cr4gen runtime, runs inside the App Builder)",
       "size_mb": 63.4,
       "status": "private",
-      "files": [],
+      "files": [
+        "pages_pages_dashboard_int4g64.cr4g",
+        "tokenizer.json",
+        "ident_mask.u8"
+      ],
       "config": {},
       "hf": null,
-      "notes": "One of the 9 specialist AI models in the modcluster.com Next.js App Builder. Weights are private. Hosted playground: request access (coming soon). Next.js App Builder end-to-end eval: 18/18 held-out app prompts built and passed live checks, all on the first try. Each build validates the Prisma schema, generates the client, pushes the database, seeds, type-checks and runs next build (about 3 to 19 minutes per app, median about 7, on shared CPU).",
+      "notes": "One of the 9 specialist AI models in the Next.js App Builder. Run the whole builder on your own machine with ModCluster(mode='local').build_app(prompt, out_dir) or: modcluster build '<prompt>' --out ./my-app. The 9 models (about 570 MB) download once with MODCLUSTER_API_KEY into ~/.cache/modcluster/nextjs/ and every later build runs offline. Each build validates the Prisma schema, generates the client, pushes the database, seeds, type-checks and runs next build. End-to-end eval: 18/18 held-out app prompts built and passed live checks.",
       "input_format": "Plain-English app request (the App Builder runs the nine specialists in order)",
       "example_input": "Build a gym membership manager",
       "output_format": "JSON build report, see example_output",
@@ -2709,6 +2758,11 @@ export const REGISTRY_DATA: RegistryData = {
         "first_try": true,
         "live_checks": "38/38 passed",
         "minutes": 6.7
+      },
+      "sha256": {
+        "pages_pages_dashboard_int4g64.cr4g": "acbf81f32bd2519ce1e4348de81ab102a468412cc0dfd9962fe18d412565efa4",
+        "tokenizer.json": "06b2dc53773abc689befac1f21e5262e1f9349ab48c09fe2b3c761b3cf14a443",
+        "ident_mask.u8": "e5ea3ad63133641f8e56c44abc8162fdc9af2b8b3f673176c4868c88acc15d65"
       }
     },
     {
@@ -2718,13 +2772,17 @@ export const REGISTRY_DATA: RegistryData = {
       "task": "Detailed app request to an exact app plan",
       "architecture": "116M Mamba (24 layers, d_model 768) + identifier Copy-Head, QAT int4 group-64 native weights",
       "backend": "custom",
-      "format": "cr4 int4 (runs inside the App Builder)",
+      "format": "cr4g int4 (cr4gen runtime, runs inside the App Builder)",
       "size_mb": 63.4,
       "status": "private",
-      "files": [],
+      "files": [
+        "m1_spec_extractor_int4g64.cr4g",
+        "tokenizer.json",
+        "ident_mask.u8"
+      ],
       "config": {},
       "hf": null,
-      "notes": "One of the 9 specialist AI models in the modcluster.com Next.js App Builder. Weights are private. Hosted playground: request access (coming soon). Next.js App Builder end-to-end eval: 18/18 held-out app prompts built and passed live checks, all on the first try. Each build validates the Prisma schema, generates the client, pushes the database, seeds, type-checks and runs next build (about 3 to 19 minutes per app, median about 7, on shared CPU).",
+      "notes": "One of the 9 specialist AI models in the Next.js App Builder. Run the whole builder on your own machine with ModCluster(mode='local').build_app(prompt, out_dir) or: modcluster build '<prompt>' --out ./my-app. The 9 models (about 570 MB) download once with MODCLUSTER_API_KEY into ~/.cache/modcluster/nextjs/ and every later build runs offline. Each build validates the Prisma schema, generates the client, pushes the database, seeds, type-checks and runs next build. End-to-end eval: 18/18 held-out app prompts built and passed live checks.",
       "input_format": "Plain-English app request (the App Builder runs the nine specialists in order)",
       "example_input": "Build a gym membership manager",
       "output_format": "JSON build report, see example_output",
@@ -2764,6 +2822,11 @@ export const REGISTRY_DATA: RegistryData = {
         "first_try": true,
         "live_checks": "38/38 passed",
         "minutes": 6.7
+      },
+      "sha256": {
+        "m1_spec_extractor_int4g64.cr4g": "90d805483031303a40f15c927d4dac2c04f7cc4e127c68aa3c48f09c9144af8b",
+        "tokenizer.json": "06b2dc53773abc689befac1f21e5262e1f9349ab48c09fe2b3c761b3cf14a443",
+        "ident_mask.u8": "e5ea3ad63133641f8e56c44abc8162fdc9af2b8b3f673176c4868c88acc15d65"
       }
     },
     {
@@ -2773,18 +2836,29 @@ export const REGISTRY_DATA: RegistryData = {
       "task": "Short app request to a full app plan (records, fields, types)",
       "architecture": "116M Mamba (24 layers, d_model 768) + identifier Copy-Head, QAT int4 group-64 native weights",
       "backend": "custom",
-      "format": "cr4 int4 (runs inside the App Builder)",
+      "format": "cr4g int4 (cr4gen runtime, runs inside the App Builder)",
       "size_mb": 63.4,
       "status": "private",
-      "files": [],
+      "files": [
+        "m0_spec_planner_r3_int4g64.cr4g",
+        "tokenizer.json",
+        "ident_mask.u8",
+        "router.json"
+      ],
       "config": {},
       "hf": null,
-      "notes": "One of the 9 specialist AI models in the modcluster.com Next.js App Builder. Weights are private. Hosted playground: request access (coming soon). Next.js App Builder end-to-end eval: 18/18 held-out app prompts built and passed live checks, all on the first try. Each build validates the Prisma schema, generates the client, pushes the database, seeds, type-checks and runs next build (about 3 to 19 minutes per app, median about 7, on shared CPU).",
+      "notes": "One of the 9 specialist AI models in the Next.js App Builder. Run the whole builder on your own machine with ModCluster(mode='local').build_app(prompt, out_dir) or: modcluster build '<prompt>' --out ./my-app. The 9 models (about 570 MB) download once with MODCLUSTER_API_KEY into ~/.cache/modcluster/nextjs/ and every later build runs offline. Each build validates the Prisma schema, generates the client, pushes the database, seeds, type-checks and runs next build. End-to-end eval: 18/18 held-out app prompts built and passed live checks.",
       "input_format": "Plain-English app request (the App Builder runs the nine specialists in order)",
       "example_input": "Build a todo app for me",
       "output_format": "App plan in the builder spec format",
       "example_output": {
         "plan": "title: todo reminder\nauth: no\nentity: task\n- title: string\n- description: text optional\n- priority: enum high, medium, low\n- reminder: boolean\n- repeat: enum daily, weekly, monthly, yearly\n- estimated time: float optional\n- actual time: float optional\nentity: reminder\n- time: date\n- message: text\n- sent: boolean\n"
+      },
+      "sha256": {
+        "m0_spec_planner_r3_int4g64.cr4g": "848ba9f5c7da6e8c4be7a9abe45246a5566053b855b59155ffae731e07daaae7",
+        "tokenizer.json": "06b2dc53773abc689befac1f21e5262e1f9349ab48c09fe2b3c761b3cf14a443",
+        "ident_mask.u8": "e5ea3ad63133641f8e56c44abc8162fdc9af2b8b3f673176c4868c88acc15d65",
+        "router.json": "aa262c94060bb4406589fc5d50f47334a5c22f2c5f27a4dd4901226a7e0a11f0"
       }
     },
     {
@@ -2794,13 +2868,17 @@ export const REGISTRY_DATA: RegistryData = {
       "task": "Data tables and create and edit forms",
       "architecture": "116M Mamba (24 layers, d_model 768) + identifier Copy-Head, QAT int4 group-64 native weights",
       "backend": "custom",
-      "format": "cr4 int4 (runs inside the App Builder)",
+      "format": "cr4g int4 (cr4gen runtime, runs inside the App Builder)",
       "size_mb": 63.4,
       "status": "private",
-      "files": [],
+      "files": [
+        "ui_ui_table_form_int4g64.cr4g",
+        "tokenizer.json",
+        "ident_mask.u8"
+      ],
       "config": {},
       "hf": null,
-      "notes": "One of the 9 specialist AI models in the modcluster.com Next.js App Builder. Weights are private. Hosted playground: request access (coming soon). Next.js App Builder end-to-end eval: 18/18 held-out app prompts built and passed live checks, all on the first try. Each build validates the Prisma schema, generates the client, pushes the database, seeds, type-checks and runs next build (about 3 to 19 minutes per app, median about 7, on shared CPU).",
+      "notes": "One of the 9 specialist AI models in the Next.js App Builder. Run the whole builder on your own machine with ModCluster(mode='local').build_app(prompt, out_dir) or: modcluster build '<prompt>' --out ./my-app. The 9 models (about 570 MB) download once with MODCLUSTER_API_KEY into ~/.cache/modcluster/nextjs/ and every later build runs offline. Each build validates the Prisma schema, generates the client, pushes the database, seeds, type-checks and runs next build. End-to-end eval: 18/18 held-out app prompts built and passed live checks.",
       "input_format": "Plain-English app request (the App Builder runs the nine specialists in order)",
       "example_input": "Build a gym membership manager",
       "output_format": "JSON build report, see example_output",
@@ -2840,6 +2918,11 @@ export const REGISTRY_DATA: RegistryData = {
         "first_try": true,
         "live_checks": "38/38 passed",
         "minutes": 6.7
+      },
+      "sha256": {
+        "ui_ui_table_form_int4g64.cr4g": "0371a416f1f6fc6724ad6f476317ec7018e37b29befd5f2358ea5ab6ca5e2a2d",
+        "tokenizer.json": "06b2dc53773abc689befac1f21e5262e1f9349ab48c09fe2b3c761b3cf14a443",
+        "ident_mask.u8": "e5ea3ad63133641f8e56c44abc8162fdc9af2b8b3f673176c4868c88acc15d65"
       }
     },
     {

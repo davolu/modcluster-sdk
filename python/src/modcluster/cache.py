@@ -102,6 +102,8 @@ class WeightCache:
             filename = _safe_filename(str(item["filename"]))
             dest = os.path.join(dest_dir, filename)
             sha = item.get("sha256")
+            if not (isinstance(sha, str) and sha.strip()):
+                sha = (spec.get("sha256") or {}).get(filename)
             self._download_url(str(item["url"]), dest, sha if isinstance(sha, str) and sha.strip() else None, dest_dir)
             paths.append(dest)
         return paths
@@ -138,8 +140,11 @@ class WeightCache:
             from huggingface_hub import hf_hub_download  # type: ignore
         except ImportError:
             hf_hub_download = None
+        expected = (spec.get("sha256") or {}).get(filename)
         if hf_hub_download is not None:
             src = hf_hub_download(repo_id=hf["repo"], filename=remote, revision=revision)
+            if expected:
+                _verify_sha256(src, expected, filename)
             shutil.copyfile(src, dest)
             return dest
         url = "https://huggingface.co/%s/resolve/%s/%s" % (hf["repo"], revision, remote)
@@ -151,6 +156,8 @@ class WeightCache:
         try:
             with os.fdopen(fd, "wb") as out, urllib.request.urlopen(req, timeout=120) as resp:
                 shutil.copyfileobj(resp, out)
+            if expected:
+                _verify_sha256(tmp, expected, filename)
             os.replace(tmp, dest)
         finally:
             if os.path.exists(tmp):

@@ -25,6 +25,7 @@ numpy = ["numpy>=1.21"]
 lightgbm = ["lightgbm>=4.0", "numpy>=1.21"]
 hub = ["huggingface_hub>=0.20"]
 tokenizers = ["tokenizers>=0.15"]
+builder = ["tokenizers>=0.15"]
 all = ["onnxruntime>=1.16", "numpy>=1.21", "lightgbm>=4.0", "huggingface_hub>=0.20", "tokenizers>=0.15"]
 dev = ["pytest>=7", "build>=1.0", "onnxruntime>=1.16", "numpy>=1.21", "lightgbm>=4.0"]
 
@@ -40,7 +41,7 @@ modcluster = "modcluster.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-modcluster = ["data/models.json"]
+modcluster = ["data/models.json", "builder/runtime/cr4gen.c", "builder/template/*", "builder/template/src/lib/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

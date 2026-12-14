@@ -1,4 +1,4 @@
-"""The modcluster command line: models, info, pull, run, serve, cache-clear."""
+"""The modcluster command line: models, info, pull, run, build, serve, cache-clear."""
 from __future__ import annotations
 
 import argparse
@@ -23,8 +23,8 @@ def _client(args: argparse.Namespace) -> ModCluster:
         k, v = item.split("=", 1)
         local[k] = v
     mode = getattr(args, "mode", "auto")
-    if args.cmd == "serve":
-        # The local server runs models on this machine. It does not proxy calls to the hosted API.
+    if args.cmd in ("serve", "build"):
+        # The local server and the App Builder run models on this machine. They do not proxy calls to the hosted API.
         mode = "local"
     return ModCluster(cache_dir=args.cache_dir, max_memory_mb=args.max_memory_mb, offline=args.offline, local_paths=local,
                       api_key=getattr(args, "api_key", None), base_url=getattr(args, "base_url", None), mode=mode)
@@ -155,7 +155,56 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--preload", action="store_true")
 
     sub.add_parser("cache-clear", parents=[common], help="delete the local weight cache")
+
+    s = sub.add_parser("build", parents=[common], help="build a Next.js app from a plain-English prompt with the App Builder (runs locally)")
+    s.add_argument("prompt", help='what to build, e.g. "A gym workout log with exercises and sets"')
+    s.add_argument("--out", required=True, help="output folder for the generated app")
+    s.add_argument("--json", action="store_true", help="print progress events as JSON lines and a final report line")
+    s.add_argument("--threads", type=int, default=None, help="CPU threads per specialist (default: up to 8)")
+    s.add_argument("--max-fix", type=int, default=4, help="build-fixer attempts (default 4)")
+    s.add_argument("--force", action="store_true", help="replace --out if it already has files")
     return p
+
+
+def _fmt_event(ev: Dict[str, Any]) -> Optional[str]:
+    t, step, status = ev.get("type"), ev.get("step"), ev.get("status")
+    ms = ev.get("ms")
+    took = (" %.1fs" % (ms / 1000.0)) if isinstance(ms, (int, float)) and ms else ""
+    if t == "start":
+        return "Building: %s" % ev.get("prompt")
+    if t == "step" and step == "download":
+        if status == "start":
+            return None
+        return "  %-26s %s%s" % (ev.get("model"), "cached" if status == "cached" else "downloaded", took)
+    if t == "step" and status in ("done", "cached", "error"):
+        name = ev.get("name") or ev.get("label") or step
+        model = (" [%s]" % ev["model"]) if ev.get("model") else ""
+        files = (" (%d files)" % len(ev["files"])) if ev.get("files") and step != "assemble" else ""
+        mark = "x" if status == "error" else "ok"
+        return "  %-2s %s%s%s%s" % (mark, name, model, files, took)
+    if t == "file" and status == "done":
+        return "       %s%s%s" % (ev.get("path"), (" #" + ev["part"]) if ev.get("part") else "", took)
+    if t == "done":
+        return ("Done: %s" % ev.get("out_dir")) if ev.get("ok") else ("Build failed at %s" % ev.get("stage"))
+    return None
+
+
+def _cmd_build(mc: ModCluster, args: argparse.Namespace) -> int:
+    def on_event(ev: Dict[str, Any]) -> None:
+        if args.json:
+            print(json.dumps(ev, ensure_ascii=False, default=str), flush=True)
+        else:
+            line = _fmt_event(ev)
+            if line:
+                print(line, flush=True)
+    report = mc.build_app(args.prompt, args.out, on_event=on_event, threads=args.threads, max_fix=args.max_fix, overwrite=args.force)
+    if args.json:
+        slim = {k: v for k, v in report.items() if k not in ("spec",)}
+        print(json.dumps({"type": "report", "report": slim}, ensure_ascii=False, default=str), flush=True)
+    else:
+        print("Run it: cd %s && npx next start  (or npx next dev)" % report["out_dir"] if report.get("ok") else
+              "See the error above. The project is in %s" % report.get("out_dir"))
+    return 0 if report.get("ok") else 1
 
 
 def _read_api_key(args: argparse.Namespace) -> str:
@@ -194,6 +243,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             return _cmd_models(mc, args)
         if args.cmd == "info":
             return _cmd_info(mc, args)
+        if args.cmd == "build":
+            return _cmd_build(mc, args)
         if args.cmd == "pull":
             _print({"model": args.model_id, "paths": mc.pull(args.model_id)})
             return 0

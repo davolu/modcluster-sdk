@@ -96,6 +96,116 @@ const result = await guard.run(draftMessage);
 
 CommonJS works too: `const { ModCluster } = require("modcluster")`. The JS SDK runs ONNX specialists natively; for 4-bit `cr4`, NumPy and LightGBM models call a local `modcluster serve` with `ModClusterHttp`.
 
+## Build a full Next.js app locally: `build_app`
+
+The Next.js App Builder turns a plain-English prompt into a working Next.js + Prisma + SQLite app on your own machine. The 9 tiny specialist models run one at a time: `nextjs/spec-planner` or `nextjs/spec-extractor` plans the app, then `nextjs/data-builder`, `nextjs/api-builder`, `nextjs/auth-builder`, `nextjs/pages-builder` and `nextjs/ui-builder` write the code. The project is then checked with `prisma validate`, `prisma generate`, `prisma db push`, a seed, `tsc` and `next build`, and `nextjs/build-fixer` patches any compiler error and retries. `nextjs/diff-patcher` is downloaded with the others for follow-up edits.
+
+Requirements: Python 3.9+, Node.js 18.18+ with npm, and a C compiler (gcc or clang) to build the small native runtime once.
+
+Disk: the 9 tiny specialist models are about 63 MB each, about 570 MB in total (downloaded once into the cache).
+
+**1. Install and set your API key** (get one at https://modcluster.com/dashboard):
+
+```bash
+pip install "modcluster[builder]"
+export MODCLUSTER_API_KEY="mc_live_..."      # or: modcluster login
+```
+
+**2. Build from the CLI:**
+
+```bash
+modcluster build "A todo app" --out ./todo-app
+cd todo-app && npx next start                # open http://localhost:3000
+```
+
+Sample output (8-core CPU, first build; the models came down in about 3 s from a local mirror, expect longer over the internet):
+
+```text
+Building: A todo app
+  nextjs/spec-planner        downloaded 0.7s
+  ...
+  ok runtime 0.7s
+  ok install 6.2s
+  ok Planning the app [nextjs/spec-planner] 1.4s
+       prisma/schema.prisma #Task 0.9s
+       ...
+  ok Writing schema and types [nextjs/data-builder] (3 files) 11.5s
+  ok Writing API routes [nextjs/api-builder] (6 files) 41.8s
+  ok Building pages and dashboard [nextjs/pages-builder] (8 files) 65.4s
+  ok Building tables and forms [nextjs/ui-builder] (6 files) 47.9s
+  ok assemble
+  ok prisma_validate 0.8s
+  ok prisma_generate 0.8s
+  ok db_push 0.8s
+  ok seed 0.1s
+  ok tsc 2.2s
+  ok next_build 12.7s
+Done: /home/you/todo-app
+Run it: cd /home/you/todo-app && npx next start  (or npx next dev)
+```
+
+Add `--json` to get one JSON progress event per line (for UIs and scripts), followed by a final `{"type": "report", ...}` line:
+
+```bash
+modcluster build "A gym workout log" --out ./gym --json
+```
+
+```text
+{"type": "start", "prompt": "A gym workout log", "out_dir": "/home/you/gym", "t_ms": 0}
+{"type": "step", "step": "download", "model": "nextjs/spec-planner", "status": "cached", "ms": 0, "t_ms": 6}
+{"type": "step", "step": "plan", "model": "nextjs/spec-planner", "status": "done", "ms": 1039, "plan": "title: gym workout\n...", "t_ms": 1121, "label": "Planning the app"}
+{"type": "file", "step": "api", "model": "nextjs/api-builder", "path": "src/app/api/gym-workouts/route.ts", "part": null, "status": "done", "ms": 3620, "chars": 1357, "t_ms": 13738}
+{"type": "step", "step": "verify", "name": "next_build", "status": "done", "ms": 11806, "t_ms": 152265, "label": "Compiling and checking"}
+{"type": "done", "ok": true, "out_dir": "/home/you/gym", "files": ["prisma/schema.prisma", "prisma/seed.mjs", "..."], "ms": 152265, "t_ms": 152265}
+```
+
+**3. Or from Python, with a progress callback:**
+
+```python
+import os
+import modcluster as mc
+
+os.environ.setdefault("MODCLUSTER_API_KEY", "mc_live_...")   # only needed until the 9 tiny specialist models are cached
+
+def on_event(ev):
+    if ev["type"] == "step" and ev["status"] in ("done", "cached", "error"):
+        print(ev["step"], ev.get("model") or ev.get("name") or "", ev["status"], ev.get("ms"))
+
+client = mc.ModCluster(mode="local")          # offline=True: use the cache only, never download
+report = client.build_app("An invoice tracker", "./invoice-app", on_event=on_event)
+print(report["ok"], len(report["files"]), "files in", report["wall_s"], "s")
+```
+
+Sample output:
+
+```text
+toolchain  done 0
+download nextjs/spec-planner cached 0
+...
+runtime  cached 0
+install  cached 0
+plan nextjs/spec-planner done 1004
+data nextjs/data-builder done 7813
+api nextjs/api-builder done 34792
+auth nextjs/auth-builder done 40565
+pages nextjs/pages-builder done 64901
+ui nextjs/ui-builder done 42031
+assemble  done 0
+verify prisma_validate done 801
+verify prisma_generate done 870
+verify db_push done 733
+verify seed done 137
+verify tsc done 2357
+verify next_build done 14316
+True 29 files in 210.42 s
+```
+
+**Caching.** The first build downloads the 9 tiny specialist models (about 570 MB, sha256 checked) into ``/.cache/modcluster/nextjs/<name>/` through `POST /api/v1/models/download` with your API key, compiles the runtime into ``/.cache/modcluster/nextjs/_runtime/` and runs `npm ci` once for the Next.js template in ``/.cache/modcluster/nextjs/_template-*/`. Every later build runs offline: pass `offline=True` (CLI: `--offline`, or `MODCLUSTER_OFFLINE=1`) to make sure nothing is downloaded. Change the location with `cache_dir=` or `MODCLUSTER_CACHE`. Generated apps link to the shared template `node_modules`; run `npm install` inside an app to make it standalone.
+
+**Options.** `build_app(prompt, out_dir, on_event=None, threads=None, max_fix=4, overwrite=False)`. `out_dir` must be new or empty unless `overwrite=True` (CLI: `--force`). The runtime uses AVX-512 when the CPU has it and portable C everywhere else (about 3x slower). Set `MODCLUSTER_CR4GEN` to use your own cr4gen binary.
+
+A ready-made local web UI (prompt box, live progress, file tree and live preview) is in [davolu/modcluster-web-builder-example](https://github.com/davolu/modcluster-web-builder-example).
+
 ## CLI and local server
 
 ```bash

@@ -18,6 +18,8 @@ export interface ModelSpec {
   size_mb: number | null;
   status: ModelStatus;
   files: string[];
+  /** Expected sha256 per file, checked after download (when present). */
+  sha256?: Record<string, string>;
   hf: HfLocation | null;
   config: Record<string, any>;
   notes?: string;
