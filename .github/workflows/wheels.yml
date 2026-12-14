@@ -61,11 +61,10 @@ jobs:
       - name: Build the wheel (and test it inside the build environment)
         uses: pypa/cibuildwheel@v4.4.0
         with:
-          package-dir: .
-          output-dir: ../wheelhouse
+          package-dir: python
+          output-dir: wheelhouse
         env:
           CIBW_BUILD: ${{ matrix.build }}
-        working-directory: python
       - name: Wheel size
         shell: bash
         run: |
